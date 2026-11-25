@@ -66,7 +66,8 @@ if [[ $(readlink -f "${MPIEXEC}") == "$(readlink -f "${VIT_VENV}")"/* ]]; then
   echo "mpiexec resolves to the venv (${MPIEXEC}); set VIT_MPIEXEC to Aurora's" \
     "PALS mpiexec, e.g. /opt/cray/pals/1.8/bin/mpiexec" >&2; exit 1
 fi
-module load frameworks
+#module load frameworks
+export VIT_VENV=/flare/datascience/vsastry/alcf4_benchmarks/TT/.venv_nightly
 unset PYTHONPATH
 source "${VIT_VENV}/bin/activate"
 export LD_LIBRARY_PATH="${VIT_VENV}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
