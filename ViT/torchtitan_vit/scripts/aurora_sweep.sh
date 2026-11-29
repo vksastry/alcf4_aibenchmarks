@@ -15,9 +15,16 @@
 # path, and the kernel breakdown of a profiled step). A failed case is
 # recorded and the sweep continues; Ctrl-C stops the case and the sweep.
 #
+# Sessions of limited length: give every session the same SWEEP_OUT and the
+# same command; cases already in its results.csv are skipped, so each session
+# starts where the last one stopped (the case cut off by the session end has
+# no row and runs again):
+#   SWEEP_OUT=outputs/sweep_all scripts/aurora_sweep.sh all
+#
 # Overrides, from the command line:
 #   TILES (12), STEPS (20), WARMUP (5), PROFILE (1), CASE_TIMEOUT (2400 s),
-#   SWEEP_OUT (output directory), any VIT_* (applies to every case unless the
+#   SWEEP_OUT (output directory; reuse it to resume), RETRY_FAILED (0; 1 reruns
+#   FAILED cases), any VIT_* (applies to every case unless the
 #   case line sets it), e.g. VIT_REMAT=full scripts/aurora_sweep.sh all
 set -uo pipefail
 
@@ -96,9 +103,28 @@ run_case() {  # run_case <name> [VIT_X=value ...]
 } | tee "${OUT}/sweep_info.txt"
 cat "$@" > "${OUT}/cases.txt"
 
+# Resume: a case that already has a row in results.csv (OK, or FAILED unless
+# RETRY_FAILED=1) is skipped, so rerunning the same command with the same
+# SWEEP_OUT in a new session continues with the first case not yet done.
+case_done() {
+  local status
+  status=$(grep "^$1," "${CSV}" 2>/dev/null | tail -n 1 | cut -d, -f2)
+  [[ ${status} == OK || (${status} == FAILED* && ${RETRY_FAILED:-0} != 1) ]]
+}
+total=0; done_count=0; next=
 for file in "$@"; do
   while read -r name args; do
     [[ -z ${name} || ${name} == \#* ]] && continue
+    total=$((total + 1))
+    if case_done "${name}"; then done_count=$((done_count + 1)); else next=${next:-${name}}; fi
+  done < "${file}"
+done
+echo "${done_count} of ${total} cases already done in ${OUT}; next: ${next:-none}"
+
+for file in "$@"; do
+  while read -r name args; do
+    [[ -z ${name} || ${name} == \#* ]] && continue
+    case_done "${name}" && continue
     # shellcheck disable=SC2086  # args are VIT_X=value words
     run_case "${name}" ${args}
   done < "${file}"
