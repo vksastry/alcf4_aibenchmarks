@@ -71,6 +71,9 @@ export ZE_FLAT_DEVICE_HIERARCHY=FLAT
 # Loader workers hand batches back over AF_UNIX sockets created in TMPDIR,
 # whose path is limited to 107 characters; the per-job PBS TMPDIR is longer.
 export TMPDIR=/tmp
+# oneCCL warns on every grouped send/recv ("explicit dependencies are not
+# supported for group calls"); keep errors only. Set CCL_LOG_LEVEL=warn to see them.
+export CCL_LOG_LEVEL=${CCL_LOG_LEVEL:-error}
 
 # Rendezvous for torch.distributed.
 if [[ -n ${PBS_NODEFILE:-} ]]; then
