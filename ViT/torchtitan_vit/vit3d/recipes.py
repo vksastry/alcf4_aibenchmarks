@@ -33,6 +33,7 @@ from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.observability.profiler import Profiler
 from torchtitan.trainer import Trainer
 
+from . import compat  # noqa: F401  (runtime fixes for XCCL; see compat.py)
 from .data import NoTokenizer, VolumeDataLoader
 from .flavors import (
     build_model_config,

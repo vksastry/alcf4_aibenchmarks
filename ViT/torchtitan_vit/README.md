@@ -21,6 +21,7 @@ vit3d/model.py       ViT3DModel (a TorchTitan Decoder subclass), sharding contra
 vit3d/flavors.py     model sizes and the sharded config builder
 vit3d/data.py        volumetric loader: HDF5/synthetic -> patchify -> pinned memory -> device
 vit3d/recipes.py     vit3d_scaling (benchmark entry point) and vit3d_debug_* test recipes
+vit3d/compat.py      runtime fixes for XCCL (pipeline P2P without split_group)
 scripts/aurora_run.sh      Aurora launcher: run on a compute node or submit with qsub
 tools/make_synthetic_h5.py writes HDF5 shards for the I/O path
 tests/                     CPU/gloo harness and the parallelism equivalence matrix
