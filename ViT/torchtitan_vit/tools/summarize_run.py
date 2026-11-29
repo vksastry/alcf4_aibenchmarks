@@ -206,7 +206,11 @@ def summarize(run_dir, warmup):
 
     # The first window of every rank includes warm-up; ranks interleave in
     # the log, so drop the first ``ranks`` lines of each data-path metric.
-    loader, data_rate, h2d = loader[ranks:], data_rate[ranks:], h2d[ranks:]
+    # Short runs log one window per rank; keep it rather than report nothing.
+    loader, data_rate, h2d = (
+        lines[ranks:] if len(lines) > ranks else lines
+        for lines in (loader, data_rate, h2d)
+    )
 
     row["steps_averaged"] = len({int(s) for s in steps["step"]})
     row["status"] = "OK" if steps["tps"] else "FAILED"

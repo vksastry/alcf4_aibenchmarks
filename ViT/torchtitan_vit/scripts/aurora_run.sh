@@ -56,7 +56,9 @@ type module >/dev/null 2>&1 || source /etc/profile
 # Pick Aurora's PALS mpiexec before the venv is activated: the XPU wheels
 # install an Intel MPI (Hydra) mpiexec into the venv, which shadows it.
 MPIEXEC=${VIT_MPIEXEC:-$(command -v mpiexec)}
-if [[ ${MPIEXEC} == "${VIT_VENV}"* ]]; then
+# Compare resolved paths: /flare is a symlink to /lus/flare, and the venv may
+# be on PATH under either name.
+if [[ $(readlink -f "${MPIEXEC}") == "$(readlink -f "${VIT_VENV}")"/* ]]; then
   echo "mpiexec resolves to the venv (${MPIEXEC}); set VIT_MPIEXEC to Aurora's" \
     "PALS mpiexec, e.g. /opt/cray/pals/1.8/bin/mpiexec" >&2; exit 1
 fi
