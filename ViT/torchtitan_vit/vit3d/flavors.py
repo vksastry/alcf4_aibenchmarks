@@ -26,7 +26,13 @@ from .model import (
     ViT3DTransformerBlock,
 )
 
-__all__ = ["CPBackend", "MODEL_FLAVORS", "ViTFlavor", "build_model_config"]
+__all__ = [
+    "CPBackend",
+    "MODEL_FLAVORS",
+    "ViTFlavor",
+    "build_model_config",
+    "default_ffn_hidden_dim",
+]
 
 CPBackend = Literal["ulysses", "allgather_kv"]
 """Context-parallel attention algorithm, used only when CP degree > 1.
@@ -47,9 +53,14 @@ class ViTFlavor:
     """SwiGLU hidden size. 8/3 * dim gives the FLOPs of a 4 * dim GELU MLP."""
 
 
-def _swiglu_hidden(dim: int, multiple_of: int = 256) -> int:
-    hidden = int(8 * dim / 3)
-    return multiple_of * ((hidden + multiple_of - 1) // multiple_of)
+def default_ffn_hidden_dim(dim: int, multiple_of: int = 768) -> int:
+    """SwiGLU hidden size nearest 8/3 * dim, as a multiple of 768.
+
+    FSDP shards the fused (2, hidden, dim) weight on the hidden dimension and
+    cannot pad it, so hidden must divide by the FSDP degree; 768 = 2^8 * 3
+    divides by every 12-tile multiple up to 768 ranks.
+    """
+    return multiple_of * max(1, round(8 * dim / 3 / multiple_of))
 
 
 MODEL_FLAVORS: dict[str, ViTFlavor] = {
@@ -103,7 +114,7 @@ def _inner_attention_config(
 
 
 def build_model_config(
-    flavor: str,
+    flavor: str | ViTFlavor,
     *,
     volume_shape: tuple[int, int, int],
     patch_size: int,
@@ -114,10 +125,12 @@ def build_model_config(
 ) -> ViT3DModel.Config:
     """Build a 3D ViT config sharded for ``parallelism``.
 
+    ``flavor`` is a key of ``MODEL_FLAVORS`` or an explicit ``ViTFlavor``.
+
     Positions are the raster index of each patch, encoded with 1D RoPE, so the
     positional encoding adds no parameters as the sequence grows.
     """
-    spec = MODEL_FLAVORS[flavor]
+    spec = MODEL_FLAVORS[flavor] if isinstance(flavor, str) else flavor
     d, h, w = volume_shape
     seq_len = (d // patch_size) * (h // patch_size) * (w // patch_size)
     patch_dim = in_channels * patch_size**3

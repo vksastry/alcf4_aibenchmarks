@@ -10,6 +10,13 @@ dropped; the rest are averaged over steps and ranks:
 - ``tps``, ``tflops``, ``mfu``: TorchTitan's per-device step metrics (mean and
   standard deviation). ``tflops_aggregate`` is the mean times the rank count.
 - ``memory``: peak over steps and ranks.
+- Figure of merit (ViT/README.md): ``FOM = b_s * L * (N^2 d + 6 d^2 N) / T``,
+  computed as global samples/s times ``L (N^2 d + 6 d^2 N)``. Global samples/s
+  is ``tps * ranks / N``: TorchTitan's tps is tokens per second per device,
+  counting every rank of a DP replica. ``step_time_s`` is ``b_s`` over that.
+- With ``VIT_PROFILE=1``, the last 4 steps (profiler warm-up and the recorded
+  step) are left out of the averages, and the rank-0 trace is broken down by
+  kernel category into the ``prof_*`` columns (tools/trace_summary.py).
 - ``loader``, ``data_rate``, ``host_to_device``: the data-path lines, without
   the first window of each rank.
 
@@ -19,6 +26,7 @@ Standard library only.
 
 import argparse
 import csv
+import glob
 import json
 import math
 import os
@@ -47,22 +55,29 @@ H2D = re.compile(
     r"host_to_device: \d+ copies, [\d.]+ MiB/copy, " + NUMBER + r" ms/copy, "
     + NUMBER + r" GB/s"
 )
+MODEL = re.compile(r"vit3d model: (.*)")
 ERROR = re.compile(r"(Error|error:|OutOfMemory|out of memory|Killed|BAD TERMINATION)")
 
 COLUMNS = [
-    "run", "status", "config", "nodes", "ranks", "flavor", "volume", "patch",
-    "tokens_per_sample", "dp_replicate", "dp_shard", "tp", "cp", "cp_backend",
+    "run", "status", "config", "nodes", "ranks", "flavor", "dim", "layers",
+    "heads", "head_dim", "ffn", "params_m", "volume", "patch", "tokens_per_sample", "dp_replicate", "dp_shard", "tp", "cp", "cp_backend",
     "pp", "pp_microbatches", "samples_per_microbatch", "remat", "data",
     "steps_averaged", "tps_mean", "tps_std", "tflops_mean", "tflops_std",
-    "tflops_aggregate", "mfu_mean", "memory_peak_gib", "memory_peak_pct",
+    "tflops_aggregate", "mfu_mean", "global_batch", "samples_per_s",
+    "step_time_s", "fom", "memory_peak_gib", "memory_peak_pct",
     "loss_first", "loss_last", "loader_stage1_ms", "loader_read_gbps_per_worker",
     "preprocess_ms", "data_rate_samples_s", "data_rate_gbps", "h2d_ms", "h2d_gbps",
+    "prof_step_ms", "prof_attention_fwd_ms", "prof_attention_bwd_ms", "prof_gemm_ms",
+    "prof_comm_ms", "prof_elementwise_ms", "prof_memcpy_ms", "prof_other_ms",
     "error",
 ]
+PROFILE_CATEGORIES = [
+    "attention_fwd", "attention_bwd", "gemm", "comm", "elementwise", "memcpy", "other",
+]
 TABLE_COLUMNS = [
-    "run", "status", "flavor", "tokens_per_sample", "tp", "cp", "pp",
-    "dp_replicate", "dp_shard", "tps_mean", "tflops_mean", "tflops_aggregate",
-    "memory_peak_gib", "data_rate_samples_s", "h2d_gbps",
+    "run", "status", "dim", "layers", "head_dim", "tokens_per_sample", "tp", "cp",
+    "pp", "dp_replicate", "dp_shard", "tflops_mean", "step_time_s", "fom",
+    "memory_peak_gib", "prof_attention_bwd_ms", "prof_step_ms", "error",
 ]
 
 
@@ -130,7 +145,12 @@ def summarize(run_dir, warmup):
         "data": env.get("VIT_DATA", "hdf5"),
     }
 
+    last_step = None
+    if env.get("VIT_PROFILE") == "1":
+        last_step = int(env.get("VIT_STEPS", 50)) - 4
+
     steps = {key: [] for key in STEP_FIELDS}
+    model = {}
     losses, loader, data_rate, h2d = [], [], [], []
     last_error = ""
     log_path = os.path.join(run_dir, "train.log")
@@ -148,10 +168,18 @@ def summarize(run_dir, warmup):
                         continue
                     if "loss" in fields:
                         losses.append((fields["step"], fields["loss"]))
-                    if fields["step"] <= warmup:
+                    if fields["step"] <= warmup or (
+                        last_step is not None and fields["step"] > last_step
+                    ):
                         continue
                     for key, value in fields.items():
                         steps[key].append(value)
+                    continue
+                match = MODEL.search(line)
+                if match and not model:
+                    for item in match.group(1).split():
+                        key, _, value = item.partition("=")
+                        model[key] = value
                     continue
                 match = LOADER.search(line)
                 if match:
@@ -167,6 +195,14 @@ def summarize(run_dir, warmup):
                     continue
                 if ERROR.search(line):
                     last_error = line.strip()[-300:]
+
+    # A run that died before training may have logged only to console.log.
+    console_path = os.path.join(run_dir, "console.log")
+    if not last_error and not steps["tps"] and os.path.exists(console_path):
+        with open(console_path, errors="replace") as f:
+            for line in f:
+                if ERROR.search(line) and not line.startswith("summary"):
+                    last_error = ANSI.sub("", line).strip()[-300:]
 
     # The first window of every rank includes warm-up; ranks interleave in
     # the log, so drop the first ``ranks`` lines of each data-path metric.
@@ -194,6 +230,32 @@ def summarize(run_dir, warmup):
     row["data_rate_gbps"] = _mean([_num(g[1]) for g in data_rate])
     row["h2d_ms"] = _mean([_num(g[0]) for g in h2d])
     row["h2d_gbps"] = _mean([_num(g[1]) for g in h2d])
+
+    for key in ("dim", "layers", "heads", "head_dim", "ffn"):
+        row[key] = model.get(key, "")
+    row["params_m"] = model.get("params", "").rstrip("M")
+    if row["tps_mean"] and model:
+        tp, cp, pp = int(row["tp"]), int(row["cp"]), int(pp)
+        dp = ranks // (tp * cp * pp)
+        n, d, layers = row["tokens_per_sample"], int(model["dim"]), int(model["layers"])
+        accumulation = int(row["pp_microbatches"]) if pp > 1 else 1
+        row["global_batch"] = dp * int(row["samples_per_microbatch"]) * accumulation
+        row["samples_per_s"] = row["tps_mean"] * ranks / n
+        row["step_time_s"] = row["global_batch"] / row["samples_per_s"]
+        row["fom"] = row["samples_per_s"] * layers * (n * n * d + 6 * d * d * n)
+
+    traces = sorted(glob.glob(os.path.join(run_dir, "profile_traces", "*", "rank0_*")))
+    if traces:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from trace_summary import breakdown
+
+        try:
+            by_cat, step_ms, _ = breakdown(traces[-1])
+            row["prof_step_ms"] = step_ms
+            for category in PROFILE_CATEGORIES:
+                row[f"prof_{category}_ms"] = by_cat.get(category, 0.0)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"summary: cannot read {traces[-1]}: {e}", file=sys.stderr)
     return row
 
 
@@ -210,10 +272,12 @@ def print_table(csv_path):
         rows = list(csv.DictReader(f, restval=""))
     if not rows:
         return
-    width = {c: max(len(c), *(len(r.get(c, "")) for r in rows)) for c in TABLE_COLUMNS}
+    for r in rows:
+        r["error"] = (r.get("error") or "")[-80:]
+    width = {c: max(len(c), *(len(r.get(c) or "") for r in rows)) for c in TABLE_COLUMNS}
     print("  ".join(c.ljust(width[c]) for c in TABLE_COLUMNS))
     for r in rows:
-        print("  ".join(r.get(c, "").ljust(width[c]) for c in TABLE_COLUMNS))
+        print("  ".join((r.get(c) or "").ljust(width[c]) for c in TABLE_COLUMNS))
 
 
 def main():
@@ -246,6 +310,7 @@ def main():
             f"{row['ranks']} ranks): tps {_fmt(row['tps_mean'])} "
             f"+- {_fmt(row['tps_std'])}, tflops/device {_fmt(row['tflops_mean'])}, "
             f"tflops total {_fmt(row['tflops_aggregate'])}, "
+            f"step {_fmt(row.get('step_time_s'))} s, FOM {_fmt(row.get('fom'))}, "
             f"peak memory {_fmt(row['memory_peak_gib'])} GiB, "
             f"data_rate {_fmt(row['data_rate_samples_s'])} samples/s, "
             f"h2d {_fmt(row['h2d_gbps'])} GB/s"

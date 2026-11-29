@@ -8,6 +8,8 @@ can sweep them without editing code (see README.md). The ``vit3d_debug_*``
 recipes are small fixed configurations used for functional tests.
 """
 
+import logging
+import math
 import os
 from dataclasses import replace
 from typing import Literal
@@ -28,10 +30,19 @@ from torchtitan.distributed.activation_remat import (
     FullActivationRematConfig,
 )
 from torchtitan.observability.metrics import MetricsProcessor
+from torchtitan.observability.profiler import Profiler
 from torchtitan.trainer import Trainer
 
 from .data import NoTokenizer, VolumeDataLoader
-from .flavors import build_model_config, CPBackend
+from .flavors import (
+    build_model_config,
+    CPBackend,
+    default_ffn_hidden_dim,
+    MODEL_FLAVORS,
+    ViTFlavor,
+)
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "vit3d",
@@ -52,7 +63,7 @@ __all__ = [
 
 def vit3d(
     *,
-    flavor: str,
+    flavor: str | ViTFlavor,
     volume_shape: tuple[int, int, int],
     patch_size: int,
     parallelism: ParallelismConfig,
@@ -121,12 +132,74 @@ def _env_int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
 
+def _model_flavor() -> ViTFlavor:
+    """``VIT_FLAVOR`` with any of VIT_DIM, VIT_LAYERS, VIT_HEAD_DIM, VIT_FFN overridden.
+
+    Heads = dim / head_dim. Changing VIT_DIM without VIT_FFN picks the FFN
+    hidden size from ``default_ffn_hidden_dim``.
+    """
+    base = MODEL_FLAVORS[os.environ.get("VIT_FLAVOR", "large")]
+    dim = _env_int("VIT_DIM", base.dim)
+    head_dim = _env_int("VIT_HEAD_DIM", base.dim // base.n_heads)
+    if dim % head_dim:
+        raise ValueError(f"VIT_DIM={dim} is not a multiple of VIT_HEAD_DIM={head_dim}.")
+    ffn = base.ffn_hidden_dim if dim == base.dim else default_ffn_hidden_dim(dim)
+    return ViTFlavor(
+        dim=dim,
+        n_layers=_env_int("VIT_LAYERS", base.n_layers),
+        n_heads=dim // head_dim,
+        ffn_hidden_dim=_env_int("VIT_FFN", ffn),
+    )
+
+
+def _check_shapes(
+    flavor: ViTFlavor, tokens: int, parallelism: ParallelismConfig, cp_backend: str
+) -> None:
+    """Fail at config time, not minutes into a job, on shapes that cannot shard."""
+    tp = parallelism.tensor_parallel_degree
+    cp = parallelism.context_parallel_degree
+    pp = parallelism.pipeline_parallel_degree
+    replicate = parallelism.data_parallel_replicate_degree
+    shard = parallelism.data_parallel_shard_degree
+    world = _env_int("WORLD_SIZE", 0)
+    if shard == -1 and world:
+        shard = world // (replicate * tp * cp * pp)
+    problems = []
+    divisor = tp * 2 * cp if cp > 1 else tp
+    if tokens % divisor:
+        problems.append(
+            f"{tokens} tokens per sample must divide by {divisor} (tp * 2 * cp); "
+            "change VIT_VOLUME or VIT_PATCH"
+        )
+    heads_divisor = tp * cp if cp > 1 and cp_backend == "ulysses" else tp
+    if flavor.n_heads % heads_divisor:
+        problems.append(
+            f"{flavor.n_heads} heads must divide by {heads_divisor} "
+            "(tp, times cp for Ulysses); change VIT_HEAD_DIM or the layout"
+        )
+    fsdp = shard * cp
+    if flavor.ffn_hidden_dim % tp or (
+        fsdp > 1 and (flavor.ffn_hidden_dim // tp) % fsdp
+    ):
+        problems.append(
+            f"FFN hidden {flavor.ffn_hidden_dim} / tp {tp} must divide by the FSDP "
+            f"degree dp_shard * cp = {fsdp} (FSDP cannot shard the fused SwiGLU "
+            "weight unevenly); set VIT_FFN to a multiple of 768"
+        )
+    if problems:
+        raise ValueError("vit3d_scaling: " + "; ".join(problems) + ".")
+
+
 def vit3d_scaling() -> Trainer.Config:
     """Benchmark entry point; every knob is a ``VIT_*`` environment variable.
 
-    Problem: VIT_FLAVOR (large), VIT_VOLUME (256, cube edge or ``DxHxW``),
+    Problem: VIT_FLAVOR (large), with VIT_DIM, VIT_LAYERS, VIT_HEAD_DIM and
+    VIT_FFN overriding its shape; VIT_VOLUME (256, cube edge or ``DxHxW``),
     VIT_PATCH (8), VIT_CHANNELS (1), VIT_SAMPLES_PER_MICROBATCH (1),
     VIT_STEPS (50), VIT_REMAT (default | full | none).
+
+    Profiling: VIT_PROFILE=1 records the last step (after 3 profiler warm-up
+    steps) to <output-dir>/profile_traces, one Chrome trace per rank.
 
     Parallelism (product must equal the world size): VIT_DP_REPLICATE (1),
     VIT_DP_SHARD (-1 = remaining ranks), VIT_TP (1), VIT_SP (1 = sequence
@@ -170,18 +243,45 @@ def vit3d_scaling() -> Trainer.Config:
         synthetic_pool_size=_env_int("VIT_SYNTHETIC_POOL", 4),
         measure_host_to_device=bool(_env_int("VIT_MEASURE_H2D", 1)),
     )
-    return vit3d(
-        flavor=os.environ.get("VIT_FLAVOR", "large"),
+    flavor = _model_flavor()
+    cp_backend = os.environ.get("VIT_CP_BACKEND", "ulysses")
+    steps = _env_int("VIT_STEPS", 50)
+    tokens = math.prod(e // patch_size for e in volume_shape)
+    _check_shapes(flavor, tokens, parallelism, cp_backend)
+    patch_dim = in_channels * patch_size**3
+    d, f = flavor.dim, flavor.ffn_hidden_dim
+    nparams = flavor.n_layers * (4 * d * d + 3 * d * f + 2 * d) + 2 * patch_dim * d
+    # tools/summarize_run.py reads this line for the figure of merit.
+    logger.info(
+        f"vit3d model: dim={d} layers={flavor.n_layers} heads={flavor.n_heads} "
+        f"head_dim={d // flavor.n_heads} ffn={f} tokens={tokens} "
+        f"patch_dim={patch_dim} params={nparams / 1e6:.1f}M"
+    )
+    config = vit3d(
+        flavor=flavor,
         volume_shape=volume_shape,  # pyrefly: ignore [bad-argument-type]
         patch_size=patch_size,
         in_channels=in_channels,
         parallelism=parallelism,
         samples_per_microbatch=_env_int("VIT_SAMPLES_PER_MICROBATCH", 1),
-        cp_backend=os.environ.get("VIT_CP_BACKEND", "ulysses"),  # pyrefly: ignore
-        steps=_env_int("VIT_STEPS", 50),
+        cp_backend=cp_backend,  # pyrefly: ignore [bad-argument-type]
+        steps=steps,
         activation_remat=os.environ.get("VIT_REMAT", "default"),  # pyrefly: ignore
         dataloader=dataloader,
     )
+    if _env_int("VIT_PROFILE", 0):
+        if steps < 5:
+            raise ValueError("VIT_PROFILE needs VIT_STEPS >= 5.")
+        # The schedule waits steps - 4, warms up 3 and records the last step.
+        config.profiler = Profiler.Config(
+            enable_profiling=True,
+            save_traces_folder="profile_traces",
+            profile_freq=steps,
+            profiler_warmup=3,
+            profiler_active=1,
+            profiler_repeat=1,
+        )
+    return config
 
 
 # ---------------------------------------------------------------------------

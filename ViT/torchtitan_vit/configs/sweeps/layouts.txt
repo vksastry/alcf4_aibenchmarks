@@ -1,0 +1,14 @@
+# Parallelism layouts on one Aurora node (12 tiles), base problem:
+# dim 1536, 24 layers, head_dim 64 (24 heads), FFN 3840, 192x256x256 / patch 8
+# = 24,576 tokens. One case per line: <name> [VIT_X=value ...]; VIT_DP_SHARD
+# defaults to the ranks left over.
+layout_fsdp12
+layout_ddp12              VIT_DP_REPLICATE=12 VIT_DP_SHARD=1
+layout_hsdp2x6            VIT_DP_REPLICATE=2
+layout_tp12               VIT_TP=12
+layout_cp12_ulysses       VIT_CP=12
+layout_cp12_allgatherkv   VIT_CP=12 VIT_CP_BACKEND=allgather_kv
+layout_pp2_fsdp6          VIT_PP=2 VIT_PP_MICROBATCHES=2
+layout_pp4_fsdp3          VIT_PP=4 VIT_PP_MICROBATCHES=4
+layout_tp2_cp6            VIT_TP=2 VIT_CP=6
+layout_tp2_cp2_fsdp3      VIT_TP=2 VIT_CP=2

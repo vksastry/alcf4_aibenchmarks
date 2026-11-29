@@ -1,0 +1,7 @@
+# Attention head size (head_dim = dim / heads) at fixed width, 24,576 tokens,
+# Ulysses CP over the node (heads must divide by 12).
+headdim32_dim1536         VIT_HEAD_DIM=32  VIT_CP=12
+headdim64_dim1536         VIT_HEAD_DIM=64  VIT_CP=12
+headdim128_dim1536        VIT_HEAD_DIM=128 VIT_CP=12
+headdim64_dim3072         VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=64  VIT_CP=12
+headdim128_dim3072        VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=128 VIT_CP=12

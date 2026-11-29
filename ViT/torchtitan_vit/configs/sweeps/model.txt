@@ -1,0 +1,7 @@
+# Model size at 24,576 tokens, head_dim 64, Ulysses CP over the node.
+# FFN follows the width (multiple of 768 near 8/3 * dim).
+# Parameters: 92M, 651M, 2.0B, 4.6B.
+model_dim768_l12          VIT_DIM=768  VIT_LAYERS=12 VIT_CP=12
+model_dim1536_l24         VIT_DIM=1536 VIT_LAYERS=24 VIT_CP=12
+model_dim2304_l32         VIT_DIM=2304 VIT_LAYERS=32 VIT_CP=12
+model_dim3072_l40         VIT_DIM=3072 VIT_LAYERS=40 VIT_CP=12

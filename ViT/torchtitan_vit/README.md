@@ -160,29 +160,55 @@ qsub -l select=8 -q debug-scaling -v VIT_VENV=$VENV,VIT_TP=2,VIT_CP=6,VIT_VOLUME
 
 Every run writes `summary.json` to its output directory: TorchTitan's `tps`,
 `tflops` and `mfu` averaged over the steps after `VIT_WARMUP` (default 5) and
-over ranks, peak memory, and the averaged `loader`, `data_rate` and
-`host_to_device` numbers (`tools/summarize_run.py`).
+over ranks, step time, the figure of merit, peak memory, and the averaged
+`loader`, `data_rate` and `host_to_device` numbers (`tools/summarize_run.py`).
 
 ### Throughput sweeps
 
-`scripts/aurora_sweep.sh` runs a set of cases on an interactive node, one
-`aurora_run.sh` run each (30 steps, 10 warm-up, synthetic data by default),
-and collects one row per case in `outputs/sweep_*/results.csv`:
+`scripts/aurora_sweep.sh` runs the cases listed in case files on an
+interactive node, one `aurora_run.sh` run per case (20 steps, 5 warm-up,
+synthetic data, the last step profiled), and collects one row per case in
+`outputs/sweep_*/results.csv`. A case file has one line per case,
+`<name> [VIT_X=value ...]`, applied on top of the base problem: width 1536,
+24 layers, head_dim 64 (24 heads), FFN 3840, 192x256x256 with patch 8
+(24,576 tokens).
 
-| Sweep | Varies | Fixed |
+| Case file (`configs/sweeps/`) | Varies | Fixed |
 |---|---|---|
-| `layouts` | FSDP, DDP, HSDP, TP, CP Ulysses, CP all-gather K/V, PP 2 and 4, TP x CP, TP x CP x FSDP | `w1536`, 192x256x256, patch 8 (24,576 tokens) |
-| `model` | `w768`, `w1536`, `w2304`, `w3072` (92M to 4.6B parameters) | 24,576 tokens, CP over the node |
-| `context` | volume and patch: 13,824 to 393,216 tokens | `w1536`, CP over the node |
+| `layouts.txt` | FSDP, DDP, HSDP, TP, CP Ulysses, CP all-gather K/V, PP 2 and 4, TP x CP, TP x CP x FSDP | base problem |
+| `head_dim.txt` | head_dim 32, 64, 128 at width 1536; 64 and 128 at width 3072 | 24,576 tokens, CP 12 |
+| `model.txt` | width/layers 768/12, 1536/24, 2304/32, 3072/40 (92M to 4.6B parameters) | 24,576 tokens, head_dim 64, CP 12 |
+| `context.txt` | 13,824 to 393,216 tokens (volume and patch), at head_dim 64 and 128 | base model, CP 12 |
 
 ```bash
-scripts/aurora_sweep.sh layouts        # or model, context, all
-FLAVOR=w2304 STEPS=40 scripts/aurora_sweep.sh layouts
+scripts/aurora_sweep.sh configs/sweeps/layouts.txt
+scripts/aurora_sweep.sh all                       # the four files in turn
+STEPS=30 PROFILE=0 VIT_REMAT=full scripts/aurora_sweep.sh configs/sweeps/context.txt
 ```
 
-The `w*` flavors are sized to shard evenly over multiples of 12 tiles: FSDP
-cannot shard the fused SwiGLU weight unevenly, and the token count must divide
-by the CP degree.
+Model shape knobs: `VIT_DIM`, `VIT_LAYERS`, `VIT_HEAD_DIM` (heads =
+dim / head_dim) and `VIT_FFN` override `VIT_FLAVOR`; without `VIT_FFN`, a new
+width gets the multiple of 768 nearest 8/3 x dim, which FSDP can shard over
+any 12-tile multiple. `vit3d_scaling` checks the shapes against the layout
+before building the model (tokens divisible by 2 x cp x tp, heads by tp x cp
+for Ulysses, FFN by the FSDP degree).
+
+Each row of `results.csv` (and `summary.json` in each case directory) holds:
+
+| Columns | Meaning |
+|---|---|
+| `tps_mean`, `tflops_mean`, `tflops_aggregate`, `mfu_mean` | TorchTitan step metrics, averaged over steps after warm-up and over ranks |
+| `global_batch`, `samples_per_s`, `step_time_s` | global samples per step and per second (`tps x ranks / tokens`) |
+| `fom` | `b_s L (N^2 d + 6 d^2 N) / T` (ViT/README.md), as samples/s x `L (N^2 d + 6 d^2 N)` |
+| `memory_peak_gib` | peak reserved device memory |
+| `loader_*`, `data_rate_*`, `h2d_*` | data path (see Data path) |
+| `prof_*_ms` | device time of the profiled step on rank 0 by kernel category: attention forward/backward, GEMM, communication, elementwise, memcpy |
+
+`VIT_PROFILE=1` (the sweep default) records the last step to
+`<run>/profile_traces/iteration_<step>/rank<N>_trace.json.gz`, viewable in
+https://ui.perfetto.dev; those steps are left out of the averages.
+`tools/trace_summary.py <trace>` prints the category breakdown and the top
+kernels.
 
 ## Validation
 
