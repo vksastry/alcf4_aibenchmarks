@@ -166,7 +166,8 @@ def summarize(run_dir, warmup):
                             fields[key] = _num(match.group(1))
                     if "step" not in fields or "tps" not in fields:
                         continue
-                    if "loss" in fields:
+                    # Non-final pipeline stages log a negative placeholder loss.
+                    if fields.get("loss", -1) >= 0:
                         losses.append((fields["step"], fields["loss"]))
                     if fields["step"] <= warmup or (
                         last_step is not None and fields["step"] > last_step
