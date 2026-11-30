@@ -13,10 +13,14 @@ support split_group". When the backend cannot split, the flag is turned back
 off and all P2P ops use the pipeline group, which is PyTorch's default. The
 per-edge groups only fix the ordering needed for CUDA graph replay, which
 this benchmark disables.
+
+Collective tracing: ``VIT_TRACE_COLLECTIVES=1`` logs each eager collective
+(op, group, tensor sizes) before it is issued, to find the call a crash is in.
 """
 
 import functools
 import logging
+import os
 
 import torch
 import torch.distributed as dist
