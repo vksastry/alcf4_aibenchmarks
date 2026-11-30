@@ -66,4 +66,60 @@ def _patch_pipeline_p2p() -> None:
     dist_utils.init_distributed = wrapper
 
 
+
+_TRACED_COLLECTIVES = (
+    "all_gather_single",
+    "all_gather_into_tensor",
+    "reduce_scatter_single",
+    "reduce_scatter_tensor",
+    "all_reduce",
+    "all_to_all_single",
+)
+
+
+def _describe(tensor: torch.Tensor) -> str:
+    dtype = str(tensor.dtype).removeprefix("torch.")
+    mib = tensor.numel() * tensor.element_size() / 2**20
+    return f"{dtype}{list(tensor.shape)} {mib:.2f}MiB"
+
+
+def _trace_collectives() -> None:
+    """Log every eager collective before it is issued.
+
+    One unbuffered stderr line per call (rank, op, group ranks, tensor dtypes,
+    shapes and sizes), so after a crash inside a collective the last line of
+    each rank names the call that crashed. Debugging only; it is verbose.
+    """
+    for name in _TRACED_COLLECTIVES:
+        fn = getattr(dist, name, None)
+        if fn is None or getattr(fn, "_vit3d_traced", False):
+            continue
+
+        def make_wrapper(fn=fn, name=name):
+            @functools.wraps(fn)
+            def wrapper(*args, **kwargs):
+                group = kwargs.get("group")
+                try:
+                    ranks = dist.get_process_group_ranks(group) if group else "world"
+                except (RuntimeError, ValueError):
+                    ranks = "?"
+                tensors = [
+                    a for a in (*args, *kwargs.values()) if isinstance(a, torch.Tensor)
+                ]
+                line = (
+                    f"[vit3d-collective] rank={dist.get_rank()} {name} group={ranks} "
+                    + " | ".join(_describe(t) for t in tensors)
+                    + "\n"
+                )
+                os.write(2, line.encode())
+                return fn(*args, **kwargs)
+
+            wrapper._vit3d_traced = True  # pyrefly: ignore [missing-attribute]
+            return wrapper
+
+        setattr(dist, name, make_wrapper())
+
+
 _patch_pipeline_p2p()
+if os.environ.get("VIT_TRACE_COLLECTIVES") == "1":
+    _trace_collectives()
