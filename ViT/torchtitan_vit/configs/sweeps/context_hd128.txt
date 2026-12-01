@@ -1,0 +1,20 @@
+# B. Context length on one node at head_dim 128 (dim 1536, 24 layers, 12
+# heads), with the least context parallelism that fits: FSDP over the node
+# while a whole sample's activations fit on a tile (~21 GiB per 24,576
+# tokens), then Ulysses CP over 2, 4 or 6 tiles with FSDP over the rest
+# (global batch = 12 / cp samples). Tokens = prod(volume / patch).
+# 24,576 tokens is case a_dim1536_l24 (model_hd128.txt); CP12 at every
+# length, including 393,216 tokens, is in the first sweep (context.txt).
+#
+# b_ctx49152_fsdp12 (~43 GiB) and b_ctx110592_cp2 (~48 GiB) probe the memory
+# limit; b_ctx110592_fsdp12_full trades CP for recompute (one sample per
+# tile, ~150 s a step, so few steps and no profile). Volumes of 0.2 GB and up
+# use fewer loader buffers. Step times at ~50 TFLOPS per tile: 49K 25 s,
+# 110K (cp4) 28 s, 216K (cp6) 70 s.
+b_ctx13824_fsdp12         VIT_HEAD_DIM=128 VIT_VOLUME=384 VIT_PATCH=16
+b_ctx49152_fsdp12         VIT_HEAD_DIM=128 VIT_VOLUME=384x256x256 VIT_PATCH=8 VIT_STEPS=12 VIT_WARMUP=4
+b_ctx49152_cp2            VIT_HEAD_DIM=128 VIT_VOLUME=384x256x256 VIT_PATCH=8 VIT_CP=2
+b_ctx110592_cp4           VIT_HEAD_DIM=128 VIT_VOLUME=384 VIT_PATCH=8 VIT_CP=4 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=10 VIT_WARMUP=3
+b_ctx110592_cp2           VIT_HEAD_DIM=128 VIT_VOLUME=384 VIT_PATCH=8 VIT_CP=2 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0
+b_ctx110592_fsdp12_full   VIT_HEAD_DIM=128 VIT_VOLUME=384 VIT_PATCH=8 VIT_REMAT=full VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0
+b_ctx216000_cp6           VIT_HEAD_DIM=128 VIT_VOLUME=480 VIT_PATCH=8 VIT_CP=6 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=9 VIT_WARMUP=2

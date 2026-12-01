@@ -9,18 +9,25 @@ dropped; the rest are averaged over steps and ranks:
 
 - ``tps``, ``tflops``, ``mfu``: TorchTitan's per-device step metrics (mean and
   standard deviation). ``tflops_aggregate`` is the mean times the rank count.
-- ``memory``: peak over steps and ranks.
+- ``memory``: peak over steps and ranks. ``memory_states_gib`` is the share
+  of it that is model state, computed: 16 bytes per parameter (fp32 weight,
+  fp32 gradient, two AdamW moments) divided over the ranks that shard it
+  (dp_shard * cp for FSDP, times tp and pp). ``memory_other_gib`` is the
+  rest of the peak: activations, gathered weights and communication buffers.
 - Figure of merit (ViT/README.md): ``FOM = b_s * L * (N^2 d + 6 d^2 N) / T``,
   computed as global samples/s times ``L (N^2 d + 6 d^2 N)``. Global samples/s
   is ``tps * ranks / N``: TorchTitan's tps is tokens per second per device,
   counting every rank of a DP replica. ``step_time_s`` is ``b_s`` over that.
 - With ``VIT_PROFILE=1``, the last 4 steps (profiler warm-up and the recorded
   step) are left out of the averages, and the rank-0 trace is broken down by
-  kernel category into the ``prof_*`` columns (tools/trace_summary.py).
+  kernel category into the ``prof_*`` columns (tools/trace_summary.py),
+  including ``prof_comm_exposed_ms`` (communication not hidden by compute)
+  and ``prof_idle_ms`` (no kernel running).
 - ``loader``, ``data_rate``, ``host_to_device``: the data-path lines, without
   the first window of each rank.
 
 Writes ``summary.json`` next to the log and, with ``--csv``, appends one row.
+``--table`` prints the latest row of each run (a rerun appends a new row).
 Standard library only.
 """
 
@@ -65,19 +72,22 @@ COLUMNS = [
     "steps_averaged", "tps_mean", "tps_std", "tflops_mean", "tflops_std",
     "tflops_aggregate", "mfu_mean", "global_batch", "samples_per_s",
     "step_time_s", "fom", "memory_peak_gib", "memory_peak_pct",
+    "memory_states_gib", "memory_other_gib",
     "loss_first", "loss_last", "loader_stage1_ms", "loader_read_gbps_per_worker",
     "preprocess_ms", "data_rate_samples_s", "data_rate_gbps", "h2d_ms", "h2d_gbps",
     "prof_step_ms", "prof_attention_fwd_ms", "prof_attention_bwd_ms", "prof_gemm_ms",
     "prof_comm_ms", "prof_elementwise_ms", "prof_memcpy_ms", "prof_other_ms",
+    "prof_busy_ms", "prof_comm_exposed_ms", "prof_idle_ms",
     "error",
 ]
 PROFILE_CATEGORIES = [
     "attention_fwd", "attention_bwd", "gemm", "comm", "elementwise", "memcpy", "other",
 ]
 TABLE_COLUMNS = [
-    "run", "status", "dim", "layers", "head_dim", "tokens_per_sample", "tp", "cp",
-    "pp", "dp_replicate", "dp_shard", "tflops_mean", "step_time_s", "fom",
-    "memory_peak_gib", "prof_attention_bwd_ms", "prof_step_ms", "error",
+    "run", "status", "dim", "layers", "head_dim", "params_m", "tokens_per_sample",
+    "tp", "cp", "pp", "dp_replicate", "dp_shard", "remat", "tflops_mean",
+    "step_time_s", "fom", "memory_peak_gib", "memory_states_gib",
+    "prof_attention_bwd_ms", "prof_comm_exposed_ms", "prof_step_ms", "error",
 ]
 
 
@@ -248,6 +258,14 @@ def summarize(run_dir, warmup):
         row["samples_per_s"] = row["tps_mean"] * ranks / n
         row["step_time_s"] = row["global_batch"] / row["samples_per_s"]
         row["fom"] = row["samples_per_s"] * layers * (n * n * d + 6 * d * d * n)
+    if row["params_m"] and row["memory_peak_gib"] is not None:
+        tp, cp, pp = int(row["tp"]), int(row["cp"]), int(pp)
+        shard = int(row["dp_shard"])
+        if shard == -1:
+            shard = ranks // (int(row["dp_replicate"]) * tp * cp * pp)
+        state_ranks = shard * cp * tp * pp if shard * cp > 1 else tp * pp
+        row["memory_states_gib"] = float(row["params_m"]) * 1e6 * 16 / state_ranks / 2**30
+        row["memory_other_gib"] = row["memory_peak_gib"] - row["memory_states_gib"]
 
     traces = sorted(glob.glob(os.path.join(run_dir, "profile_traces", "*", "rank0_*")))
     if traces:
@@ -255,10 +273,12 @@ def summarize(run_dir, warmup):
         from trace_summary import breakdown
 
         try:
-            by_cat, step_ms, _ = breakdown(traces[-1])
+            by_cat, step_ms, _, timeline = breakdown(traces[-1])
             row["prof_step_ms"] = step_ms
             for category in PROFILE_CATEGORIES:
                 row[f"prof_{category}_ms"] = by_cat.get(category, 0.0)
+            for key, ms in timeline.items():
+                row[f"prof_{key}_ms"] = ms
         except (OSError, ValueError, KeyError) as e:
             print(f"summary: cannot read {traces[-1]}: {e}", file=sys.stderr)
     return row
@@ -274,7 +294,11 @@ def _fmt(value):
 
 def print_table(csv_path):
     with open(csv_path) as f:
-        rows = list(csv.DictReader(f, restval=""))
+        latest = {}
+        for r in csv.DictReader(f, restval=""):
+            latest.pop(r["run"], None)
+            latest[r["run"]] = r
+    rows = list(latest.values())
     if not rows:
         return
     for r in rows:
@@ -302,11 +326,20 @@ def main():
     with open(os.path.join(args.run_dir, "summary.json"), "w") as f:
         json.dump(row, f, indent=2)
     if args.csv:
-        new = not os.path.exists(args.csv) or os.path.getsize(args.csv) == 0
-        with open(args.csv, "a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=COLUMNS)
-            if new:
+        old_rows = []
+        if os.path.exists(args.csv) and os.path.getsize(args.csv):
+            with open(args.csv, newline="") as f:
+                reader = csv.DictReader(f, restval="")
+                if reader.fieldnames != COLUMNS:
+                    # Written by an older version: rewrite it with the new columns.
+                    old_rows = list(reader)
+                else:
+                    old_rows = None
+        with open(args.csv, "a" if old_rows is None else "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+            if old_rows is not None:
                 writer.writeheader()
+                writer.writerows(old_rows)
             writer.writerow({k: _fmt(row.get(k)) for k in COLUMNS})
 
     if row["status"] == "OK":

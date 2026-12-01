@@ -1,0 +1,28 @@
+# C. Largest model that fits one node (12 tiles), per layout, at head_dim 128
+# and 24,576 tokens, with full remat (default remat runs out of memory past
+# ~2-3B parameters under FSDP12, see model_hd128.txt). Each layout climbs the
+# same ladder of widths that shard every way on a node (heads and FFN divide
+# by 12):
+#   dim 4608 / 48 layers  12.2B    model state 15 GiB per tile
+#   dim 6144 / 48 layers  21.5B                27 GiB
+#   dim 6144 / 64 layers  28.7B                36 GiB
+#   dim 6144 / 80 layers  35.9B                45 GiB
+#   dim 7680 / 64 layers  45.7B                57 GiB
+# (16 bytes per parameter over 12 tiles; a tile has 64 GB.) FSDP12 also
+# holds a whole sample's saved layer inputs (2 * dim * tokens * layers bytes);
+# TP divides activations by tp (sequence parallel), so TP layouts should fit
+# larger models. A rung that runs out of memory is recorded as FAILED and the
+# next rung of that layout will too; stop it with Ctrl-C if short of time.
+#
+# These are fit probes: 3 steps, the last 2 averaged, no profile. Step times
+# at ~40 TFLOPS per tile: FSDP12 (12 samples a step) 85-180 s, TP4 x FSDP3
+# (3 samples) 30-75 s, TP12 (1 sample) 20-35 s.
+c_fsdp12_d4608_l48        VIT_DIM=4608 VIT_LAYERS=48 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_fsdp12_d6144_l48        VIT_DIM=6144 VIT_LAYERS=48 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_fsdp12_d6144_l64        VIT_DIM=6144 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp4_fsdp3_d6144_l48     VIT_DIM=6144 VIT_LAYERS=48 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp4_fsdp3_d6144_l64     VIT_DIM=6144 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp4_fsdp3_d6144_l80     VIT_DIM=6144 VIT_LAYERS=80 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp12_d6144_l64          VIT_DIM=6144 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp12_d6144_l80          VIT_DIM=6144 VIT_LAYERS=80 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0
+c_tp12_d7680_l64          VIT_DIM=7680 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=3 VIT_WARMUP=1 VIT_PROFILE=0

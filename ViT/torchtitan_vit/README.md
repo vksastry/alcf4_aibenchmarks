@@ -180,10 +180,19 @@ synthetic data, the last step profiled), and collects one row per case in
 | `head_dim.txt` | head_dim 32, 64, 128 at width 1536; 64 and 128 at width 3072 | 24,576 tokens, CP 12 |
 | `model.txt` | width/layers 768/12, 1536/24, 2304/32, 3072/40 (92M to 4.6B parameters) | 24,576 tokens, head_dim 64, CP 12 |
 | `context.txt` | 13,824 to 393,216 tokens (volume and patch), at head_dim 64 and 128 | base model, CP 12 |
+| `model_hd128.txt` (A) | width/layers 768/12 to 3072/40, default and full remat | head_dim 128, 24,576 tokens, FSDP 12 |
+| `context_hd128.txt` (B) | 13,824 to 216,000 tokens with the least CP that fits (FSDP 12, CP 2/4/6), and FSDP 12 + full remat at 110,592 | base model at head_dim 128 |
+| `maxfit.txt` (C) | largest model per layout (FSDP 12, TP 4 x FSDP 3, TP 12): 12B to 46B parameters, 3-step fit probes | head_dim 128, 24,576 tokens, full remat |
+
+The first four (`all`) are the functional and first throughput pass; the
+last three (`hd128`) are the single-node scaling pass. At head_dim 64 the
+SYCL-TLA flash-attention backward on XPU runs at ~32 TFLOPS against ~55 at
+head_dim 128 (`tools/sdpa_bench.py`), so scaling runs use head_dim 128.
 
 ```bash
 scripts/aurora_sweep.sh configs/sweeps/layouts.txt
-scripts/aurora_sweep.sh all                       # the four files in turn
+scripts/aurora_sweep.sh all                       # the four first-pass files in turn
+SWEEP_OUT=$PWD/outputs/sweep_hd128 scripts/aurora_sweep.sh hd128
 STEPS=30 PROFILE=0 VIT_REMAT=full scripts/aurora_sweep.sh configs/sweeps/context.txt
 ```
 
@@ -202,14 +211,16 @@ Each row of `results.csv` (and `summary.json` in each case directory) holds:
 | `global_batch`, `samples_per_s`, `step_time_s` | global samples per step and per second (`tps x ranks / tokens`) |
 | `fom` | `b_s L (N^2 d + 6 d^2 N) / T` (ViT/README.md), as samples/s x `L (N^2 d + 6 d^2 N)` |
 | `memory_peak_gib` | peak reserved device memory |
+| `memory_states_gib`, `memory_other_gib` | the peak split into model state (16 bytes per parameter over the ranks sharding it, computed) and the rest (activations, gathered weights, communication buffers) |
 | `loader_*`, `data_rate_*`, `h2d_*` | data path (see Data path) |
 | `prof_*_ms` | device time of the profiled step on rank 0 by kernel category: attention forward/backward, GEMM, communication, elementwise, memcpy |
+| `prof_busy_ms`, `prof_comm_exposed_ms`, `prof_idle_ms` | timeline of that step: any kernel running, only communication running (not hidden by compute), nothing running |
 
 `VIT_PROFILE=1` (the sweep default) records the last step to
 `<run>/profile_traces/iteration_<step>/rank<N>_trace.json.gz`, viewable in
 https://ui.perfetto.dev; those steps are left out of the averages.
-`tools/trace_summary.py <trace>` prints the category breakdown and the top
-kernels.
+`tools/trace_summary.py <trace>` prints the category breakdown, the timeline
+and the top kernels. `--table` prints the latest row of each case.
 
 ## Validation
 

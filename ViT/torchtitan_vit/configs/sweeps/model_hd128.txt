@@ -1,0 +1,18 @@
+# A. Model size on one node at head_dim 128, 24,576 tokens (192x256x256 /
+# patch 8), FSDP over the 12 tiles (one sample per tile). FFN follows the
+# width (multiple of 768 near 8/3 * dim). Parameters: 92M, 651M, 2.0B, 4.6B.
+#
+# Default remat saves every activation; FSDP12 keeps a whole sample's
+# activations on each tile (~21 GiB at dim 1536 / 24 layers, growing with
+# dim * layers), so dim 3072 / 40 layers (~70 GiB) is expected to run out of
+# memory: it marks where full remat becomes necessary. VIT_REMAT=full keeps
+# only each layer's input and recomputes the rest in backward (about one extra
+# forward); its tflops count model FLOPs only, so they show the recompute cost.
+a_dim768_l12              VIT_DIM=768  VIT_LAYERS=12 VIT_HEAD_DIM=128
+a_dim1536_l24             VIT_DIM=1536 VIT_LAYERS=24 VIT_HEAD_DIM=128
+a_dim2304_l32             VIT_DIM=2304 VIT_LAYERS=32 VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
+a_dim3072_l40             VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
+a_dim768_l12_full         VIT_DIM=768  VIT_LAYERS=12 VIT_HEAD_DIM=128 VIT_REMAT=full
+a_dim1536_l24_full        VIT_DIM=1536 VIT_LAYERS=24 VIT_HEAD_DIM=128 VIT_REMAT=full
+a_dim2304_l32_full        VIT_DIM=2304 VIT_LAYERS=32 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=12 VIT_WARMUP=4
+a_dim3072_l40_full        VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=12 VIT_WARMUP=4

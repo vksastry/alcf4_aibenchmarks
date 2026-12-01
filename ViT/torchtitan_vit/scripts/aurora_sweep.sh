@@ -4,12 +4,15 @@
 #
 #   scripts/aurora_sweep.sh configs/sweeps/layouts.txt     # one case file
 #   scripts/aurora_sweep.sh configs/sweeps/model.txt configs/sweeps/context.txt
-#   scripts/aurora_sweep.sh all                            # every file below
+#   scripts/aurora_sweep.sh all                            # first pass (head_dim 64 base)
+#   scripts/aurora_sweep.sh hd128                          # scaling pass A, B, C
 #
 # A case file has one case per line, "<name> [VIT_X=value ...]", on top of the
 # base problem set here (dim 1536, 24 layers, head_dim 64, 24,576 tokens,
-# synthetic data). Case files (configs/sweeps/): layouts, head_dim, model,
-# context. Each case is one scripts/aurora_run.sh run; its metrics, averaged
+# synthetic data). Case files (configs/sweeps/): first pass ("all"): layouts,
+# head_dim, model, context; scaling pass at head_dim 128 ("hd128"):
+# model_hd128 (A, model size), context_hd128 (B, context length), maxfit
+# (C, largest model per layout on a node). Each case is one scripts/aurora_run.sh run; its metrics, averaged
 # over the steps after WARMUP, go to summary.json in the case directory and as
 # one row to <sweep dir>/results.csv (throughput, step time, FOM, memory, data
 # path, and the kernel breakdown of a profiled step). A failed case is
@@ -30,10 +33,12 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 if (( $# == 0 )); then
-  echo "usage: $0 <case file>... | all" >&2; exit 1
+  echo "usage: $0 <case file>... | all | hd128" >&2; exit 1
 fi
 if [[ $1 == all ]]; then
   set -- "${HERE}"/configs/sweeps/{layouts,head_dim,model,context}.txt
+elif [[ $1 == hd128 ]]; then
+  set -- "${HERE}"/configs/sweeps/{model_hd128,context_hd128,maxfit}.txt
 fi
 for file in "$@"; do
   [[ -f ${file} ]] || { echo "no case file ${file}" >&2; exit 1; }
