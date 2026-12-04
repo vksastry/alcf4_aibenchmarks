@@ -185,6 +185,7 @@ synthetic data, the last step profiled), and collects one row per case in
 | `model_hd128.txt` (A) | width/layers 768/12 to 3072/40, default and full remat | head_dim 128, 24,576 tokens, FSDP 12 |
 | `context_hd128.txt` (B) | 13,824 to 216,000 tokens with the least CP that fits (FSDP 12, CP 2/4/6), and FSDP 12 + full remat at 110,592 | base model at head_dim 128 |
 | `maxfit.txt` (C) | largest model per layout (FSDP 12, TP 4 x FSDP 3, TP 12): 12B to 46B parameters, 3-step fit probes | head_dim 128, 24,576 tokens, full remat |
+| `large.txt` (D) | 65B model (9216 / 64) on 2, 4, 8 nodes: TP 12 x FSDP, TP 4 x FSDP | head_dim 128, 24,576 tokens, full remat |
 
 The first four (`all`) are the functional and first throughput pass; the
 last three (`hd128`) are the single-node scaling pass. At head_dim 64 the
@@ -195,6 +196,7 @@ head_dim 128 (`tools/sdpa_bench.py`), so scaling runs use head_dim 128.
 scripts/aurora_sweep.sh configs/sweeps/layouts.txt
 scripts/aurora_sweep.sh all                       # the four first-pass files in turn
 SWEEP_OUT=$PWD/outputs/sweep_hd128 scripts/aurora_sweep.sh hd128
+SWEEP_OUT=$PWD/outputs/sweep_large_2n scripts/aurora_sweep.sh configs/sweeps/large.txt   # in a 2-node job
 STEPS=30 PROFILE=0 VIT_REMAT=full scripts/aurora_sweep.sh configs/sweeps/context.txt
 ```
 

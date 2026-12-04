@@ -111,6 +111,21 @@ its model state alone (57 GiB) cannot fit.
 
 Largest model per layout: FSDP 12 21.5B, TP 4 x FSDP 3 28.7B, TP 12 35.9B.
 
+## Large model on several nodes
+
+d = 9216, L = 64, head_dim 128, 65.2B parameters, 24,576 tokens, full remat.
+Model state needs 2 nodes at least (81 GiB per tile on one). One sample per
+node per step with TP 12, three with TP 4.
+
+| Nodes | Tiles | Layout | Model state (GiB) | TFLOPS | Step (s) | FOM | Memory (GiB) | Exposed comm (ms) |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 24 | TP 12 x FSDP 2 | 41 | | | | | |
+| 4 | 48 | TP 12 x FSDP 4 | 20 | | | | | |
+| 8 | 96 | TP 12 x FSDP 8 | 10 | | | | | |
+| 2 | 24 | TP 4 x FSDP 6 | 41 | | | | | |
+| 4 | 48 | TP 4 x FSDP 12 | 20 | | | | | |
+| 8 | 96 | TP 4 x FSDP 24 | 10 | | | | | |
+
 ## Context length
 
 d = 1536, L = 24, 1 node.
