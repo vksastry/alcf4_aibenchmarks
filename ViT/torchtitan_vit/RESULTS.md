@@ -140,7 +140,7 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 | 4 | 48 | HSDP 4 x 12 | | | | | |
 | 8 | 96 | HSDP 8 x 12 | | | | | |
 
-## Where the time goes
+## Profiler analysis
 
 Profiled step, rank 0, d = 1536, L = 24, 24,576 tokens.
 
