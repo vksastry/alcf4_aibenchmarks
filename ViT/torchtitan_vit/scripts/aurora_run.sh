@@ -66,6 +66,17 @@ module load frameworks
 unset PYTHONPATH
 source "${VIT_VENV}/bin/activate"
 export LD_LIBRARY_PATH="${VIT_VENV}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+# Across nodes: the venv bundles Intel MPI with its own libfabric, which has
+# no cxi (Slingshot) provider, so MPI_Init fails ("OFI fi_getinfo() failed").
+# Put Aurora's libfabric ahead of it. One node uses shared memory and needs
+# none of this, so single-node runs are left as they were.
+if [[ -n ${PBS_NODEFILE:-} ]] && (( $(sort -u "${PBS_NODEFILE}" | wc -l) > 1 )); then
+  LIBFABRIC=${VIT_LIBFABRIC:-$(ls -d /opt/cray/libfabric/*/lib64 | sort -V | tail -n 1)}
+  export LD_LIBRARY_PATH="${LIBFABRIC}:${LD_LIBRARY_PATH}"
+  export FI_PROVIDER=${FI_PROVIDER:-cxi}
+  export FI_CXI_DEFAULT_CQ_SIZE=${FI_CXI_DEFAULT_CQ_SIZE:-131072}
+  export FI_MR_CACHE_MONITOR=${FI_MR_CACHE_MONITOR:-userfaultfd}
+fi
 export PYTHONPATH="${HERE}"
 # One device per tile (12 per node); COMPOSITE shows one per GPU (6), and
 # ranks 6-11 then find no device.
@@ -100,6 +111,7 @@ mkdir -p "${OUT}"
   echo "output=${OUT}"
   echo "torch=$(python -c 'import torch; print(torch.__version__)' 2>/dev/null)"
   echo "mpiexec=${MPIEXEC}"
+  echo "libfabric=${LIBFABRIC:-venv} FI_PROVIDER=${FI_PROVIDER:-}"
   env | grep '^VIT_' | sort || true
 } | tee "${OUT}/run_info.txt"
 
