@@ -75,11 +75,14 @@ d = 1536, L = 24, head_dim 64, 24,576 tokens, 1 node.
 | 768 / 12 | 93M | 128 | FSDP 12 | default | 54.41 | 1.48 | 5.36e13 | 6.0 | 0.1 | 996 | 38 |
 | 1536 / 24 | 653M | 128 | FSDP 12 | default | 59.19 | 6.14 | 5.98e13 | 21.7 | 0.8 | 4061 | 143 |
 | 2304 / 32 | 2.0B | 128 | FSDP 12 | default | 59.60 | 14.01 | 5.96e13 | 45.4 | 2.5 | 8390 | 494 |
-| 3072 / 40 | 4.6B | 128 | FSDP 12 | default | | | | | | | |
+| 3072 / 40 | 4.6B | 128 | FSDP 12 | default | does not fit ² | | | | | | |
 | 768 / 12 | 93M | 128 | FSDP 12 | full | | | | | | | |
 | 1536 / 24 | 653M | 128 | FSDP 12 | full | | | | | | | |
 | 2304 / 32 | 2.0B | 128 | FSDP 12 | full | | | | | | | |
 | 3072 / 40 | 4.6B | 128 | FSDP 12 | full | | | | | | | |
+
+² Needs ~72 GiB of activations plus 5.7 GiB of model state per tile (64 GB
+tile). The run hangs in its first step instead of reporting out of memory.
 
 ## Largest model on one node
 

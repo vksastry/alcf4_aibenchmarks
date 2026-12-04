@@ -4,14 +4,16 @@
 #
 # Default remat saves every activation; FSDP12 keeps a whole sample's
 # activations on each tile (~21 GiB at dim 1536 / 24 layers, growing with
-# dim * layers), so dim 3072 / 40 layers (~70 GiB) is expected to run out of
-# memory: it marks where full remat becomes necessary. VIT_REMAT=full keeps
+# dim * layers), so dim 3072 / 40 layers (~70 GiB) does not fit: full remat
+# is needed from there on. VIT_REMAT=full keeps
 # only each layer's input and recomputes the rest in backward (about one extra
 # forward); its tflops count model FLOPs only, so they show the recompute cost.
 a_dim768_l12              VIT_DIM=768  VIT_LAYERS=12 VIT_HEAD_DIM=128
 a_dim1536_l24             VIT_DIM=1536 VIT_LAYERS=24 VIT_HEAD_DIM=128
 a_dim2304_l32             VIT_DIM=2304 VIT_LAYERS=32 VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
-a_dim3072_l40             VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
+# Does not fit (activations ~72 GiB + 5.7 GiB state > 64 GB): on Aurora the
+# run hangs in the first step instead of failing, so it is left out.
+# a_dim3072_l40           VIT_DIM=3072 VIT_LAYERS=40 VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
 a_dim768_l12_full         VIT_DIM=768  VIT_LAYERS=12 VIT_HEAD_DIM=128 VIT_REMAT=full
 a_dim1536_l24_full        VIT_DIM=1536 VIT_LAYERS=24 VIT_HEAD_DIM=128 VIT_REMAT=full
 a_dim2304_l32_full        VIT_DIM=2304 VIT_LAYERS=32 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_STEPS=12 VIT_WARMUP=4

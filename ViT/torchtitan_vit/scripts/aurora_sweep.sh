@@ -26,6 +26,8 @@
 #
 # Overrides, from the command line:
 #   TILES (12), STEPS (20), WARMUP (5), PROFILE (1), CASE_TIMEOUT (2400 s),
+#   STALL_TIMEOUT (600 s: a case whose logs stop growing this long is stopped
+#   and recorded FAILED; an out-of-memory XPU run can hang instead of failing),
 #   SWEEP_OUT (output directory; reuse it to resume), RETRY_FAILED (0; 1 reruns
 #   FAILED cases), any VIT_* (applies to every case unless the
 #   case line sets it), e.g. VIT_REMAT=full scripts/aurora_sweep.sh all
@@ -49,6 +51,7 @@ STEPS=${STEPS:-20}
 WARMUP=${WARMUP:-5}
 PROFILE=${PROFILE:-1}
 CASE_TIMEOUT=${CASE_TIMEOUT:-2400}
+STALL_TIMEOUT=${STALL_TIMEOUT:-600}
 # Base problem; case lines override any of these.
 export VIT_DATA=${VIT_DATA:-synthetic}
 export VIT_FLAVOR=${VIT_FLAVOR:-w1536}
@@ -88,9 +91,29 @@ run_case() {  # run_case <name> [VIT_X=value ...]
     timeout "${CASE_TIMEOUT}" "${HERE}/scripts/aurora_run.sh" "${TILES}" vit3d_scaling \
     < /dev/null > "${dir}/console.log" 2>&1 &
   CASE_PID=$!
+  # Watchdog: stop the case if its logs have not grown for STALL_TIMEOUT
+  # (a rank out of device memory, or a hang in oneCCL, can stall every rank).
+  # timeout leads the case's process group, so -PID reaches mpiexec too.
+  local stalled=0 last
+  while kill -0 "${CASE_PID}" 2>/dev/null; do
+    sleep 20
+    last=$(stat -c %Y "${dir}/console.log" "${dir}/train.log" 2>/dev/null | sort -n | tail -n 1)
+    if [[ -n ${last} ]] && (( $(date +%s) - last > STALL_TIMEOUT )); then
+      stalled=1
+      echo "Error: no log output for ${STALL_TIMEOUT} s; case stopped by aurora_sweep.sh" \
+        >> "${dir}/console.log"
+      kill -TERM -- "-${CASE_PID}" 2>/dev/null
+      sleep 30
+      kill -KILL -- "-${CASE_PID}" 2>/dev/null
+      # Ranks started by PALS may outlive mpiexec.
+      pkill -KILL -u "${USER}" -f "torchtitan.train --module vit3d" 2>/dev/null
+      break
+    fi
+  done
   wait "${CASE_PID}"
   local status=$?
   CASE_PID=
+  (( stalled )) && echo "stalled: no log output for ${STALL_TIMEOUT} s, stopped" >&2
   # aurora_run.sh writes the CSV row itself; record cases that never got that
   # far (the summary then takes the error from console.log).
   if ! grep -q "^${name}," "${CSV}" 2>/dev/null; then
