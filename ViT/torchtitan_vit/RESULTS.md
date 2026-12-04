@@ -4,7 +4,9 @@ Status as of 2026-12-04. This page summarizes the sweeps run so far and lists
 what is planned. The raw per-case results (every column of
 `tools/summarize_run.py`) are the sweeps' `results.csv` files, copied to
 `results/` (`results/sweep_all.csv` for pass 1, `results/sweep_hd128.csv` for
-pass 2).
+pass 2). A CSV keeps every attempt of a case (e.g. PP runs that failed before
+their fixes); the latest row of each case is the result
+(`python3 tools/summarize_run.py --table results/sweep_all.csv` shows only those).
 
 **Setup.** One Aurora node, 12 PVC tiles (one rank per tile,
 `ZE_FLAT_DEVICE_HIERARCHY=FLAT`), PyTorch XPU nightly 2.16.0.dev20261106+xpu,
@@ -170,11 +172,11 @@ PP runs 2 and 4 microbatches, so the pipeline bubble dominates.
 
 ### A. Model size (24,576 tokens, FSDP 12)
 
-| Case | Params | Remat | TFLOPS | Step (s) | FOM | Memory (GiB) | Model state (GiB) | Attention bwd (ms) | Exposed comm (ms) | Profiled step (ms) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| a_dim768_l12 | 93M | default | 54.41 | 1.479 | 5.363e13 | 5.99 | 0.12 | 995.6 | 38.47 | 1494 |
-| a_dim1536_l24 | 653M | default | 59.19 | 6.141 | 5.983e13 | 21.71 | 0.81 | 4061 | 143.3 | 6164 |
-| a_dim2304_l32 | 2.0B | default | 59.60 | 14.01 | 5.958e13 | 45.43 | 2.53 | 8390 | 494.2 | 14000 |
+| Case | Params | Remat | TFLOPS | Step (s) | FOM | Memory (GiB) | Model state (GiB) | Attention bwd (ms) | Exposed comm (ms) | Idle (ms) | Profiled step (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| a_dim768_l12 | 93M | default | 54.41 | 1.479 | 5.363e13 | 5.99 | 0.12 | 995.6 | 38.47 | 26.9 | 1494 |
+| a_dim1536_l24 | 653M | default | 59.19 | 6.141 | 5.983e13 | 21.71 | 0.81 | 4061 | 143.3 | 38.3 | 6164 |
+| a_dim2304_l32 | 2.0B | default | 59.60 | 14.01 | 5.958e13 | 45.43 | 2.53 | 8390 | 494.2 | 59.1 | 14000 |
 
 Memory beyond model state grows with layers x width (5.9, 20.9, 42.9 GiB for
 1x, 4x, 8x), i.e. activations.
