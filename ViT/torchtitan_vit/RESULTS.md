@@ -140,6 +140,8 @@ d = 1536, L = 24, 1 node.
 ⁴ GPU page fault in the first step (`Segmentation fault from GPU ...
 NotPresent ... Write`). At 55,296 tokens per tile it needs ~63 GiB
 (twice CP 4 x FSDP 3, which has 27,648 tokens per tile at 32.1 GiB).
+Attention alone at this shape (6 heads x 110,592 tokens) runs cleanly at
+59 TFLOPS backward, so the fault is not the attention kernel.
 
 ## Nodes
 
