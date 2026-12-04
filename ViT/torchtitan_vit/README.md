@@ -166,6 +166,8 @@ over ranks, step time, the figure of merit, peak memory, and the averaged
 
 ### Throughput sweeps
 
+Results so far and the run plan: [RESULTS.md](RESULTS.md).
+
 `scripts/aurora_sweep.sh` runs the cases listed in case files on an
 interactive node, one `aurora_run.sh` run per case (20 steps, 5 warm-up,
 synthetic data, the last step profiled), and collects one row per case in
