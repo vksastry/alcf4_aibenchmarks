@@ -166,7 +166,7 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 | Nodes | Tiles | Layout | TFLOPS | Step (s) | FOM | Memory (GiB) | Exposed comm (ms) |
 |---|---|---|---|---|---|---|---|
 | 1 | 12 | FSDP 12 | 59.19 | 6.14 | 5.98e13 | 21.7 | 143 |
-| 2 | 24 | FSDP 24 | | | | | |
+| 2 | 24 | FSDP 24 | 58.8 | 6.18 | 1.19e14 | 21.2 | |
 | 4 | 48 | FSDP 48 | | | | | |
 | 8 | 96 | FSDP 96 | | | | | |
 | 2 | 24 | HSDP 2 x 12 | | | | | |
