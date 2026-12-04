@@ -104,8 +104,10 @@ is 16 bytes per parameter / 12 tiles; a tile has 64 GB. Samples per step:
 | 6144 / 80 | 35.9B | 45 | TP 12 | yes | 53.67 | 13.74 | 49.1 |
 | 7680 / 64 | 45.7B | 57 | TP 12 | no ³ | | | |
 
-³ Aborts in the first step (`Fatal Python error: Aborted`) instead of
-reporting out of memory.
+³ Out of memory. On XPU this shows as a GPU page fault in the first step
+(`Segmentation fault from GPU ... NotPresent ... Write`, then `Fatal Python
+error: Aborted`), not as an out-of-memory error. TP 12 at 45.7B confirms it:
+its model state alone (57 GiB) cannot fit.
 
 Largest model per layout: FSDP 12 21.5B, TP 4 x FSDP 3 28.7B, TP 12 35.9B.
 
@@ -137,8 +139,7 @@ d = 1536, L = 24, 1 node.
 | 110,592 | 384³ / 8 | 128 | FSDP 12 | full | 45.78 | 127.7 | 4.59e13 | 19.5 | |
 | 216,000 | 480³ / 8 | 128 | CP 6 x FSDP 2 | default | 51.56 | 69.41 | 5.17e13 | 41.6 | 54025 |
 
-⁴ GPU page fault in the first step (`Segmentation fault from GPU ...
-NotPresent ... Write`). At 55,296 tokens per tile it needs ~63 GiB
+⁴ Out of memory (GPU page fault, see ³). At 55,296 tokens per tile it needs ~63 GiB
 (twice CP 4 x FSDP 3, which has 27,648 tokens per tile at 32.1 GiB).
 Attention alone at this shape (6 heads x 110,592 tokens) runs cleanly at
 59 TFLOPS backward, so the fault is not the attention kernel.
