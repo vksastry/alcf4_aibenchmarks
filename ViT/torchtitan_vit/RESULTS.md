@@ -76,30 +76,38 @@ d = 1536, L = 24, head_dim 64, 24,576 tokens, 1 node.
 | 1536 / 24 | 653M | 128 | FSDP 12 | default | 59.19 | 6.14 | 5.98e13 | 21.7 | 0.8 | 4061 | 143 |
 | 2304 / 32 | 2.0B | 128 | FSDP 12 | default | 59.60 | 14.01 | 5.96e13 | 45.4 | 2.5 | 8390 | 494 |
 | 3072 / 40 | 4.6B | 128 | FSDP 12 | default | does not fit ² | | | | | | |
-| 768 / 12 | 93M | 128 | FSDP 12 | full | | | | | | | |
-| 1536 / 24 | 653M | 128 | FSDP 12 | full | | | | | | | |
-| 2304 / 32 | 2.0B | 128 | FSDP 12 | full | | | | | | | |
-| 3072 / 40 | 4.6B | 128 | FSDP 12 | full | | | | | | | |
+| 768 / 12 | 93M | 128 | FSDP 12 | full | 44.92 | 1.79 | 4.43e13 | 1.8 | 0.1 | 1018 | 56 |
+| 1536 / 24 | 653M | 128 | FSDP 12 | full | 48.61 | 7.48 | 4.91e13 | 5.1 | 0.8 | 4034 | 156 |
+| 2304 / 32 | 2.0B | 128 | FSDP 12 | full | 48.54 | 17.21 | 4.85e13 | 10.9 | 2.5 | 8538 | 405 |
+| 3072 / 40 | 4.6B | 128 | FSDP 12 | full | 56.02 | 28.08 | 5.55e13 | 19.4 | 5.7 | 13351 | 640 |
 
 ² Needs ~72 GiB of activations plus 5.7 GiB of model state per tile (64 GB
 tile). The run hangs in its first step instead of reporting out of memory.
 
+Full remat cuts memory 3-4x for ~20% fewer TFLOPS (recompute is not counted).
+
 ## Largest model on one node
 
 head_dim 128, 24,576 tokens, full remat, 3-step fit test. Model state alone
-is 16 bytes per parameter / 12 tiles; a tile has 64 GB.
+is 16 bytes per parameter / 12 tiles; a tile has 64 GB. Samples per step:
+12 for FSDP 12, 3 for TP 4 x FSDP 3, 1 for TP 12.
 
 | d / L | Params | Model state (GiB) | Layout | Fits | TFLOPS | Step (s) | Memory (GiB) |
 |---|---|---|---|---|---|---|---|
-| 4608 / 48 | 12.2B | 15 | FSDP 12 | | | | |
-| 6144 / 48 | 21.5B | 27 | FSDP 12 | | | | |
-| 6144 / 64 | 28.7B | 36 | FSDP 12 | | | | |
-| 6144 / 48 | 21.5B | 27 | TP 4 x FSDP 3 | | | | |
-| 6144 / 64 | 28.7B | 36 | TP 4 x FSDP 3 | | | | |
-| 6144 / 80 | 35.9B | 45 | TP 4 x FSDP 3 | | | | |
-| 6144 / 64 | 28.7B | 36 | TP 12 | | | | |
-| 6144 / 80 | 35.9B | 45 | TP 12 | | | | |
-| 7680 / 64 | 45.7B | 57 | TP 12 | | | | |
+| 4608 / 48 | 12.2B | 15 | FSDP 12 | yes | 56.71 | 60.09 | 37.9 |
+| 6144 / 48 | 21.5B | 27 | FSDP 12 | yes | 64.86 | 81.92 | 58.6 |
+| 6144 / 64 | 28.7B | 36 | FSDP 12 | no ³ | | | |
+| 6144 / 48 | 21.5B | 27 | TP 4 x FSDP 3 | yes | 55.38 | 23.95 | 34.5 |
+| 6144 / 64 | 28.7B | 36 | TP 4 x FSDP 3 | yes | 55.41 | 31.92 | 44.6 |
+| 6144 / 80 | 35.9B | 45 | TP 4 x FSDP 3 | no ³ | | | |
+| 6144 / 64 | 28.7B | 36 | TP 12 | yes | 53.92 | 10.92 | 39.6 |
+| 6144 / 80 | 35.9B | 45 | TP 12 | yes | 53.67 | 13.74 | 49.1 |
+| 7680 / 64 | 45.7B | 57 | TP 12 | no ³ | | | |
+
+³ Aborts in the first step (`Fatal Python error: Aborted`) instead of
+reporting out of memory.
+
+Largest model per layout: FSDP 12 21.5B, TP 4 x FSDP 3 28.7B, TP 12 35.9B.
 
 ## Context length
 
@@ -120,14 +128,18 @@ d = 1536, L = 24, 1 node.
 | 110,592 | 384³ / 8 | 128 | CP 12 | default | 51.62 | 9.43 | 5.18e13 | 11.5 | 6426 |
 | 216,000 | 480³ / 8 | 128 | CP 12 | default | 51.12 | 35.02 | 5.12e13 | 21.3 | 26496 |
 | 393,216 | 768x512x512 / 8 | 128 | CP 12 | default | 50.64 | 115.1 | 5.07e13 | 37.6 | 92250 |
-| 13,824 | 384³ / 16 | 128 | FSDP 12 | default | | | | | |
+| 13,824 | 384³ / 16 | 128 | FSDP 12 | default | 60.90 | 2.29 | 6.15e13 | 13.4 | 1312 |
 | 24,576 | 192x256x256 / 8 | 128 | FSDP 12 | default | 59.19 | 6.14 | 5.98e13 | 21.7 | 4061 |
-| 49,152 | 384x256x256 / 8 | 128 | FSDP 12 | default | | | | | |
-| 49,152 | 384x256x256 / 8 | 128 | CP 2 x FSDP 6 | default | | | | | |
-| 110,592 | 384³ / 8 | 128 | CP 4 x FSDP 3 | default | | | | | |
-| 110,592 | 384³ / 8 | 128 | CP 2 x FSDP 6 | default | | | | | |
-| 110,592 | 384³ / 8 | 128 | FSDP 12 | full | | | | | |
-| 216,000 | 480³ / 8 | 128 | CP 6 x FSDP 2 | default | | | | | |
+| 49,152 | 384x256x256 / 8 | 128 | FSDP 12 | default | 56.70 | 22.24 | 5.71e13 | 42.3 | 15972 |
+| 49,152 | 384x256x256 / 8 | 128 | CP 2 x FSDP 6 | default | 55.89 | 11.28 | 5.62e13 | 28.4 | 8022 |
+| 110,592 | 384³ / 8 | 128 | CP 4 x FSDP 3 | default | 54.10 | 27.00 | 5.43e13 | 32.1 | 19965 |
+| 110,592 | 384³ / 8 | 128 | CP 2 x FSDP 6 | default | does not fit ⁴ | | | | |
+| 110,592 | 384³ / 8 | 128 | FSDP 12 | full | 45.78 | 127.7 | 4.59e13 | 19.5 | |
+| 216,000 | 480³ / 8 | 128 | CP 6 x FSDP 2 | default | 51.56 | 69.41 | 5.17e13 | 41.6 | 54025 |
+
+⁴ GPU page fault in the first step (`Segmentation fault from GPU ...
+NotPresent ... Write`). At 55,296 tokens per tile it needs ~63 GiB
+(twice CP 4 x FSDP 3, which has 27,648 tokens per tile at 32.1 GiB).
 
 ## Nodes
 
