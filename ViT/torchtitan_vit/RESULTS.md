@@ -119,10 +119,10 @@ node per step with TP 12, three with TP 4.
 
 | Nodes | Tiles | Layout | Model state (GiB) | TFLOPS | Step (s) | FOM | Memory (GiB) | Exposed comm (ms) |
 |---|---|---|---|---|---|---|---|---|
-| 2 | 24 | TP 12 x FSDP 2 | 41 | | | | | |
+| 2 | 24 | TP 12 x FSDP 2 | 41 | 55.77 | 20.76 | 1.12e14 | 46.6 | 2732 |
 | 4 | 48 | TP 12 x FSDP 4 | 20 | | | | | |
 | 8 | 96 | TP 12 x FSDP 8 | 10 | | | | | |
-| 2 | 24 | TP 4 x FSDP 6 | 41 | | | | | |
+| 2 | 24 | TP 4 x FSDP 6 | 41 | does not fit ³ | | | | |
 | 4 | 48 | TP 4 x FSDP 12 | 20 | | | | | |
 | 8 | 96 | TP 4 x FSDP 24 | 10 | | | | | |
 
