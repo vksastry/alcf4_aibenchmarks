@@ -122,7 +122,7 @@ node per step with TP 12, three with TP 4.
 | 2 | 24 | TP 12 x FSDP 2 | 41 | 55.77 | 20.76 | 1.12e14 | 46.6 | 2732 |
 | 4 | 48 | TP 12 x FSDP 4 | 20 | 54.75 | 21.11 | 2.19e14 | 26.7 | 3120 |
 | 8 | 96 | TP 12 x FSDP 8 | 10 | | | | | |
-| 2 | 24 | TP 4 x FSDP 6 | 41 | failed (abort in step 1) | | | | |
+| 2 | 24 | TP 4 x FSDP 6 | 41 | failed (GPU fault after step 1, 41 GiB used) | | | | |
 | 4 | 48 | TP 4 x FSDP 12 | 20 | failed (hang) | | | | |
 | 8 | 96 | TP 4 x FSDP 24 | 10 | | | | | |
 
