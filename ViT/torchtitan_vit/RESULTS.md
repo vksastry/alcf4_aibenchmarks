@@ -175,17 +175,20 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 
 ## Profiler analysis
 
-Profiled step, rank 0, d = 1536, L = 24, 24,576 tokens.
+Profiled step, rank 0, 24,576 tokens.
 
-| | DDP 12, head_dim 64 | FSDP 12, head_dim 128 |
-|---|---|---|
-| Step | 9322 ms | 6283 ms |
-| Attention backward | 7070 ms (76%) | 4096 ms (65%) |
-| Attention forward | 1091 ms (12%) | 1039 ms (17%) |
-| GEMM | 537 ms (6%) | 583 ms (9%) |
-| Elementwise | 369 ms (4%) | 385 ms (6%) |
-| Communication | 211 ms (2%) | 70 ms (1%) |
-| TFLOPS per tile | 39.1 | 58.7 |
+| | DDP 12, head_dim 64 | FSDP 12, head_dim 128 | TP 12 x FSDP 2, 2 nodes |
+|---|---|---|---|
+| Model | 1536 / 24, 651M | 1536 / 24, 651M | 9216 / 64, 65.2B, full remat |
+| Step | 9322 ms | 6283 ms | 20965 ms |
+| Attention backward | 7070 ms (76%) | 4096 ms (65%) | 5351 ms (26%) |
+| Attention forward | 1091 ms (12%) | 1039 ms (17%) | 2712 ms (13%) |
+| GEMM | 537 ms (6%) | 583 ms (9%) | 6815 ms (33%) |
+| Elementwise | 369 ms (4%) | 385 ms (6%) | 804 ms (4%) |
+| Communication | 211 ms (2%) | 70 ms (1%) | 3062 ms (15%), 2732 ms exposed |
+| Host-device copies | | | 1354 ms (6%), ~8,000 each way |
+| Idle | | | 1710 ms (8%) |
+| TFLOPS per tile | 39.1 | 58.7 | 55.8 |
 
 Attention alone (`tools/sdpa_bench.py`), 24,576 tokens, flash backend:
 
@@ -202,5 +205,10 @@ Notes:
   Scaling runs therefore use head_dim 128.
 - The oneDNN attention path has no backward on XPU; the vLLM XPU kernels are
   forward only.
+- 65B on 2 nodes: the communication kernels are all intra-node (oneCCL
+  `_ipc` all-gather and reduce-scatter, 6 per layer: TP with sequence
+  parallel), on the critical path, ~12% of the step. FSDP between the nodes
+  shows no kernels; it appears as ~8,000 device-host copies per step and
+  idle time, i.e. oneCCL stages inter-node traffic through host memory.
 - XCCL lacks `split_group`, which TorchTitan's PP needs; `vit3d/compat.py`
   falls back to the pipeline group.
