@@ -175,6 +175,8 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 
 ## Profiler analysis
 
+Full analysis (collectives per parallelism, host copies, finding stalls): [profiler_analysis.md](profiler_analysis.md).
+
 Profiled step, rank 0, 24,576 tokens.
 
 | | DDP 12, head_dim 64 | FSDP 12, head_dim 128 | TP 12 x FSDP 2, 2 nodes |
