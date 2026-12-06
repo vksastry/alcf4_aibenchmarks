@@ -66,6 +66,43 @@ it needs the venv's Intel MPI to support it on Aurora's network. Test: rerun
 the 2-node TP 12 case with it set and compare memcpy, idle time and step
 time.
 
+## 65B on 4 nodes
+
+Rank 0, profiled step. TP 12 x FSDP 4 trains 4 samples a step, TP 4 x FSDP 12
+trains 12, so compare shares, not milliseconds.
+
+| | TP 12 x FSDP 4 | same, `CCL_ATL_HMEM=1` | TP 4 x FSDP 12 |
+|---|---|---|---|
+| Step | 21489 ms | 21554 ms | 65157 ms |
+| GEMM | 6673 (31%) | 6607 (31%) | 19584 (30%) |
+| Attention bwd | 5430 (25%) | 5404 (25%) | 17015 (26%) |
+| Attention fwd | 2606 (12%) | 2472 (12%) | 8625 (13%) |
+| Communication kernels | 3472 (16%) | 3381 (16%) | 11144 (17%) |
+| Host-device copies | 1850 (9%): 5094 in, 4329 out | 1822 (9%): 5094 in, 4329 out | 1745 (3%): 5082 in, 4308 out |
+| Exposed communication | 3120 (15%) | 3056 (14%) | 10642 (16%) |
+| Idle | 2037 (9%) | 2364 (11%) | 5445 (8%) |
+| TFLOPS per tile (run average) | 54.75 | 54.29 | 54.72 |
+
+- `CCL_ATL_HMEM=1` on its own changed nothing: the same number of copies,
+  the same time. oneCCL still stages inter-node traffic through host
+  memory; the transport under it must also accept GPU buffers (Intel MPI
+  with `I_MPI_OFFLOAD=1`, or oneCCL's libfabric transport,
+  `CCL_ATL_TRANSPORT=ofi`). Both are in `configs/sweeps/large_extra.txt`.
+- From 2 to 4 nodes (TP 12): copies go from 1354 to 1850 ms and barriers
+  from 505 to 907 ms; fewer copies (~5,000 against ~8,000 each way) but
+  longer ones.
+- TP 4 x FSDP 12 adds kernels the TP 12 run does not have:
+  `oneccl_allgatherv_large_main<bf16, 4, 3>` (1843 ms) and
+  `oneccl_reduce_scatter_large_main<float, true, 2, 3>` (1384 ms). These
+  are FSDP's collectives among the 3 tiles of its group on each node (the
+  last template argument is the number of GPUs in the group: 6 for TP 12,
+  2 for TP 4, 3 here); gradients are reduced in fp32. The part between
+  nodes again shows as host copies. TP 4's own collectives (`_ipc`, 2 GPUs)
+  take 6466 ms.
+- Overall the two layouts are equally efficient (16% against 15% exposed
+  communication, 54.7 TFLOPS both). TP 4 needs 35 GiB a tile against 27
+  and the oneCCL workaround.
+
 ## What each parallelism communicates
 
 What is split, which collective oneCCL runs, and how much of the step it

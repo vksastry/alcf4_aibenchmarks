@@ -6,3 +6,8 @@
 #                          l_tp12_d9216_l64
 l_tp4_d9216_l64_prof   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=8 VIT_WARMUP=2 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
 l_tp12_d9216_l64_hmem  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1
+# CCL_ATL_HMEM=1 alone left the copies unchanged (same counts, 4 nodes).
+# HMEM needs the transport underneath to take GPU buffers: Intel MPI only
+# with I_MPI_OFFLOAD=1, or oneCCL's own libfabric transport (ofi).
+l_tp12_d9216_l64_hmem_offload  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1 I_MPI_OFFLOAD=1
+l_tp12_d9216_l64_hmem_ofi      VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1 CCL_ATL_TRANSPORT=ofi
