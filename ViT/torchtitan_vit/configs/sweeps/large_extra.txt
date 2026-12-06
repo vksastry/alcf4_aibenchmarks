@@ -11,3 +11,12 @@ l_tp12_d9216_l64_hmem  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=ful
 # with I_MPI_OFFLOAD=1, or oneCCL's own libfabric transport (ofi).
 l_tp12_d9216_l64_hmem_offload  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1 I_MPI_OFFLOAD=1
 l_tp12_d9216_l64_hmem_ofi      VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1 CCL_ATL_TRANSPORT=ofi
+# Send less between nodes. --where (4 nodes): ~42 GB per step on rank 0 go
+# through host memory, issued by oneCCL's worker thread: FSDP's all-gathers
+# (forward, and again for the recompute in backward) and its fp32 gradient
+# reduce-scatter.
+#   _noreshard   keep gathered weights from forward to backward: one
+#                all-gather instead of two (+~10 GiB a tile)
+#   _bf16reduce  reduce gradients in bf16: half the reduce-scatter bytes
+l_tp12_d9216_l64_noreshard     VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_FSDP_RESHARD=never
+l_tp12_d9216_l64_bf16reduce    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_REDUCE_DTYPE=bfloat16

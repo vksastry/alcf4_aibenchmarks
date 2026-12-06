@@ -124,9 +124,19 @@ transport; Intel MPI accepts GPU memory only with `I_MPI_OFFLOAD=1`.
 - oneCCL's own libfabric path is 2x slower: 4x the copies and 22.7 s of
   idle GPU (the CPU side of the transfers).
 - The copy counts in and out differ (5094 against 4329) and are the same for
-  TP 12 x FSDP 4 and TP 4 x FSDP 12 (5082 / 4308), which does not fit plain
-  staging of FSDP traffic. `trace_summary.py --where` attributes each copy to
-  the thread and operation that issued it; that decides what they are.
+  TP 12 x FSDP 4 and TP 4 x FSDP 12 (5082 / 4308).
+- `trace_summary.py --where` (default run): 8,437 of the copies, 1.35 s,
+  carry 24.9 GB into and 17.4 GB out of GPU memory per step on rank 0, all
+  issued by one thread with no PyTorch operation around it (oneCCL's
+  worker). That volume matches FSDP's traffic between nodes (two all-gathers
+  of the bf16 weight shards, one fp32 gradient reduce-scatter), so the
+  copies are FSDP data staged through host memory. A few hundred ms more are
+  on the main thread inside FSDP's all-gather copy-out and gradient wait.
+- GPU idle (1.5 s in gaps >= 0.5 ms) is mostly waiting on FSDP all-gathers,
+  above all the re-gather for the recompute in backward.
+- The main thread spends 17.5 s of the 21.5 s step in
+  `zeEventHostSynchronize`, i.e. waiting for the GPU: the CPU is not the
+  bottleneck.
 
 ## What each parallelism communicates
 

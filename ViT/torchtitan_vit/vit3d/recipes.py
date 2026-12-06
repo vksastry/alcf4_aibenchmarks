@@ -207,7 +207,10 @@ def vit3d_scaling() -> Trainer.Config:
     remaining ranks), VIT_TP (1), VIT_SP (1 = sequence
     parallel with TP), VIT_PP (1), VIT_PP_SCHEDULE (1F1B),
     VIT_PP_MICROBATCHES (VIT_PP), VIT_CP (1), VIT_CP_BACKEND (ulysses |
-    allgather_kv).
+    allgather_kv), VIT_FSDP_RESHARD (default | always | never: keep each
+    layer's gathered weights from forward to backward, saving the second
+    all-gather), VIT_REDUCE_DTYPE (float32 | bfloat16: gradient
+    reduce-scatter precision).
 
     Data: VIT_DATA (hdf5 | synthetic), VIT_DATA_GLOB (required for hdf5),
     VIT_DATA_KEY (volume), VIT_DATA_DTYPE (float32 | bfloat16),
@@ -237,6 +240,9 @@ def vit3d_scaling() -> Trainer.Config:
         pipeline_parallel_schedule=os.environ.get("VIT_PP_SCHEDULE", "1F1B"),
         num_pp_microbatches=_env_int("VIT_PP_MICROBATCHES", pp),
         context_parallel_degree=_env_int("VIT_CP", 1),
+        fsdp_reshard_after_forward=os.environ.get(  # pyrefly: ignore [bad-argument-type]
+            "VIT_FSDP_RESHARD", "default"
+        ),
     )
     dataloader = VolumeDataLoader.Config(
         volume_shape=volume_shape,  # pyrefly: ignore [bad-argument-type]
@@ -276,6 +282,10 @@ def vit3d_scaling() -> Trainer.Config:
         steps=steps,
         activation_remat=os.environ.get("VIT_REMAT", "default"),  # pyrefly: ignore
         dataloader=dataloader,
+    )
+    config.training = replace(  # pyrefly: ignore [bad-argument-type]
+        config.training,
+        mixed_precision_reduce=os.environ.get("VIT_REDUCE_DTYPE", "float32"),
     )
     if _env_int("VIT_PROFILE", 0):
         if steps < 5:
