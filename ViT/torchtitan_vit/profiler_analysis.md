@@ -103,6 +103,31 @@ trains 12, so compare shares, not milliseconds.
   communication, 54.7 TFLOPS both). TP 4 needs 35 GiB a tile against 27
   and the oneCCL workaround.
 
+## Transport between nodes (4 nodes, TP 12 x FSDP 4)
+
+Same model and nodes; only how oneCCL hands data between nodes changes.
+oneCCL passes inter-node messages to Intel MPI (bundled in the venv) by
+default, or drives libfabric (the network card library) itself with
+`CCL_ATL_TRANSPORT=ofi`. `CCL_ATL_HMEM=1` lets oneCCL pass GPU memory to the
+transport; Intel MPI accepts GPU memory only with `I_MPI_OFFLOAD=1`.
+
+| Setting | TFLOPS | Step (s) | Copies in / out | Copy time | Barriers | Idle |
+|---|---|---|---|---|---|---|
+| default (MPI) | 54.75 | 21.11 | 5094 / 4329 | 1850 ms | 907 ms | 2037 ms |
+| `CCL_ATL_HMEM=1` | 54.29 | 21.33 | 5094 / 4329 | 1822 ms | 844 ms | 2364 ms |
+| `CCL_ATL_HMEM=1 I_MPI_OFFLOAD=1` | 55.32 | 20.90 | 5094 / 4329 | 1939 ms | 946 ms | 1693 ms |
+| `CCL_ATL_HMEM=1 CCL_ATL_TRANSPORT=ofi` | 26.45 | 43.89 | 19823 / 19826 | 1618 ms | 1130 ms | 22711 ms |
+
+- None of the MPI settings changes a single copy: the counts are identical,
+  so GPU memory is never handed to the network directly. The 1% of the
+  offload run is within run-to-run spread.
+- oneCCL's own libfabric path is 2x slower: 4x the copies and 22.7 s of
+  idle GPU (the CPU side of the transfers).
+- The copy counts in and out differ (5094 against 4329) and are the same for
+  TP 12 x FSDP 4 and TP 4 x FSDP 12 (5082 / 4308), which does not fit plain
+  staging of FSDP traffic. `trace_summary.py --where` attributes each copy to
+  the thread and operation that issued it; that decides what they are.
+
 ## What each parallelism communicates
 
 What is split, which collective oneCCL runs, and how much of the step it
