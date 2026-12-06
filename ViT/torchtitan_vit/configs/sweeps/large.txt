@@ -13,3 +13,7 @@
 #                               are smaller than a node (AuroraBugTracking #174)
 l_tp12_d9216_l64   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3
 l_tp4_d9216_l64    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=6 VIT_WARMUP=2 VIT_PROFILE=0 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
+# TP 12 x FSDP, keeping gathered weights from forward to backward: one
+# all-gather instead of two; 4 nodes: +2%, 12 GB/step less through host
+# memory, +11 GiB a tile (profiler_analysis.md)
+l_tp12_d9216_l64_noreshard  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_FSDP_RESHARD=never

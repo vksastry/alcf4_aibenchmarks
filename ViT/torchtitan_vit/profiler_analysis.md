@@ -138,6 +138,29 @@ transport; Intel MPI accepts GPU memory only with `I_MPI_OFFLOAD=1`.
   `zeEventHostSynchronize`, i.e. waiting for the GPU: the CPU is not the
   bottleneck.
 
+## Sending less between nodes (4 nodes, TP 12 x FSDP 4)
+
+Per tile and step, FSDP moves its weight slice (65.2B / 12 = 5.4B numbers)
+three times between nodes: gathered in bf16 for the forward (~11 GB),
+gathered again for the recompute in backward (~11 GB), and gradients
+reduce-scattered in fp32 (~22 GB).
+
+| Setting | TFLOPS | Step (s) | Memory (GiB) | oneCCL copies | Bytes in / out | Copy time | Idle | Exposed comm |
+|---|---|---|---|---|---|---|---|---|
+| default | 54.75 | 21.11 | 26.7 | 8437 | 24.9 / 17.4 GB | 1350 ms | 2037 ms | 3120 ms |
+| `VIT_FSDP_RESHARD=never` | 56.03 | 20.69 | 37.7 | 7801 | 15.3 / 14.8 GB | 959 ms | 1703 ms | 3219 ms |
+| `VIT_REDUCE_DTYPE=bfloat16` | aborts after the first backward, with fused and per-tensor AdamW | | | | | | | |
+
+- Keeping the gathered weights from forward to backward
+  (`VIT_FSDP_RESHARD=never`) drops the second gather: 12 GB less through
+  host memory (42 → 30 GB), as expected from the ~11 GB gather, for 11 GiB
+  more memory a tile.
+- The step gains 2%: 0.4 s less copying, 0.3 s less idle. Exposed
+  communication stays at ~3.2 s; what is left is the forward gathers and the
+  fp32 gradient reduce-scatter, the largest single transfer.
+- bf16 gradient reduction would halve that transfer but aborts (no GPU page
+  fault, so not memory); a PyTorch/XPU bug.
+
 ## What each parallelism communicates
 
 What is split, which collective oneCCL runs, and how much of the step it
