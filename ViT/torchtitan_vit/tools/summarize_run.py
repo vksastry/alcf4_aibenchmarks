@@ -125,7 +125,10 @@ def read_run_info(run_dir):
 def tokens_per_sample(volume, patch):
     edges = [int(e) for e in volume.lower().split("x")]
     edges = edges * 3 if len(edges) == 1 else edges
-    return math.prod(e // patch for e in edges)
+    tokens = 1  # math.prod needs Python 3.8; the login nodes' python3 is older
+    for e in edges:
+        tokens *= e // patch
+    return tokens
 
 
 def summarize(run_dir, warmup):
