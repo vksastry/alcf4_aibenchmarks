@@ -77,6 +77,8 @@ CASE_PID=
 stop_sweep() {
   echo "sweep interrupted; stopping the running case" >&2
   [[ -n ${CASE_PID} ]] && kill -TERM "${CASE_PID}" 2>/dev/null && wait "${CASE_PID}"
+  # Ranks started by PALS may outlive mpiexec.
+  pkill -KILL -u "${USER}" -f "torchtitan.train --module vit3d" 2>/dev/null
   exit 130
 }
 trap stop_sweep INT TERM
