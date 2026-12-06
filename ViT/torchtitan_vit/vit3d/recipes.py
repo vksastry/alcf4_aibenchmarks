@@ -202,8 +202,9 @@ def vit3d_scaling() -> Trainer.Config:
     Profiling: VIT_PROFILE=1 records the last step (after 3 profiler warm-up
     steps) to <output-dir>/profile_traces, one Chrome trace per rank.
 
-    Parallelism (product must equal the world size): VIT_DP_REPLICATE (1),
-    VIT_DP_SHARD (-1 = remaining ranks), VIT_TP (1), VIT_SP (1 = sequence
+    Parallelism (product must equal the world size): VIT_DP_REPLICATE (1;
+    -1 = remaining ranks, with VIT_DP_SHARD set), VIT_DP_SHARD (-1 =
+    remaining ranks), VIT_TP (1), VIT_SP (1 = sequence
     parallel with TP), VIT_PP (1), VIT_PP_SCHEDULE (1F1B),
     VIT_PP_MICROBATCHES (VIT_PP), VIT_CP (1), VIT_CP_BACKEND (ulysses |
     allgather_kv).
@@ -221,9 +222,15 @@ def vit3d_scaling() -> Trainer.Config:
     patch_size = _env_int("VIT_PATCH", 8)
     in_channels = _env_int("VIT_CHANNELS", 1)
     pp = _env_int("VIT_PP", 1)
+    replicate, shard = _env_int("VIT_DP_REPLICATE", 1), _env_int("VIT_DP_SHARD", -1)
+    if replicate == -1:  # HSDP over whatever the job has, e.g. one replica per node
+        if shard < 1:
+            raise ValueError("vit3d_scaling: VIT_DP_REPLICATE=-1 needs VIT_DP_SHARD set")
+        others = shard * _env_int("VIT_TP", 1) * _env_int("VIT_CP", 1) * pp
+        replicate = max(1, _env_int("WORLD_SIZE", others) // others)
     parallelism = ParallelismConfig(
-        data_parallel_replicate_degree=_env_int("VIT_DP_REPLICATE", 1),
-        data_parallel_shard_degree=_env_int("VIT_DP_SHARD", -1),
+        data_parallel_replicate_degree=replicate,
+        data_parallel_shard_degree=shard,
         tensor_parallel_degree=_env_int("VIT_TP", 1),
         enable_sequence_parallel=bool(_env_int("VIT_SP", 1)),
         pipeline_parallel_degree=pp,

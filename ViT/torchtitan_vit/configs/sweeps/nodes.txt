@@ -1,0 +1,10 @@
+# Weak scaling over nodes: base model at head_dim 128 (dim 1536, 24 layers,
+# 651M parameters), 24,576 tokens, one sample per tile, default remat. Runs on
+# however many nodes the job has; give each node count its own SWEEP_OUT.
+#   n_fsdp   FSDP over every tile: per-layer all-gather / reduce-scatter span
+#            all nodes
+#   n_hsdp   FSDP inside each node, gradients all-reduced between nodes
+#            (one replica per node)
+# The 1-node reference is a_dim1536_l24 (model_hd128.txt): 59.2 TFLOPS, 6.14 s.
+n_fsdp   VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4
+n_hsdp   VIT_HEAD_DIM=128 VIT_DP_SHARD=12 VIT_DP_REPLICATE=-1 VIT_STEPS=12 VIT_WARMUP=4
