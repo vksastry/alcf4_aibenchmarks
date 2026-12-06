@@ -48,7 +48,8 @@ d = 1536, L = 24, head_dim 64, 24,576 tokens, 1 node.
 | TP 2 x CP 2 x FSDP 3 | 33.66 | 2.70 | 3.40e13 | 9.9 | 1664 |
 
 ¹ Needs `CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1`, otherwise oneCCL segfaults
-(AuroraBugTracking #174).
+or hangs (AuroraBugTracking #174). Seen with PP 4 x FSDP 3 on one node and
+with TP 4 x FSDP across nodes.
 
 ## head_dim
 
@@ -122,9 +123,9 @@ node per step with TP 12, three with TP 4.
 | 2 | 24 | TP 12 x FSDP 2 | 41 | 55.77 | 20.76 | 1.12e14 | 46.6 | 2732 |
 | 4 | 48 | TP 12 x FSDP 4 | 20 | 54.75 | 21.11 | 2.19e14 | 26.7 | 3120 |
 | 8 | 96 | TP 12 x FSDP 8 | 10 | | | | | |
-| 2 | 24 | TP 4 x FSDP 6 | 41 | failed (GPU fault after step 1, 41 GiB used) | | | | |
-| 4 | 48 | TP 4 x FSDP 12 | 20 | failed (hang) | | | | |
-| 8 | 96 | TP 4 x FSDP 24 | 10 | | | | | |
+| 2 | 24 | TP 4 x FSDP 6 ¹ | 41 | | | | | |
+| 4 | 48 | TP 4 x FSDP 12 ¹ | 20 | 54.72 | 63.34 | 2.19e14 | 34.7 | |
+| 8 | 96 | TP 4 x FSDP 24 ¹ | 10 | | | | | |
 
 ## Context length
 

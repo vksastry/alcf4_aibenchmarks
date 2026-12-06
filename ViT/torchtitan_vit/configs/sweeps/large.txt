@@ -7,6 +7,9 @@
 # its own SWEEP_OUT. TP stays inside a node, FSDP runs over the rest:
 #   TP 12 x FSDP <nodes>        1 sample per node per step, ~25 s a step
 #   TP 4  x FSDP <3 x nodes>    3 samples per node per step, ~75 s a step;
-#                               ~52 GiB a tile on 2 nodes, may not fit there
+#                               needs CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1:
+#                               without them oneCCL faults (2 nodes) or hangs
+#                               (4 nodes) when FSDP spans nodes and TP groups
+#                               are smaller than a node (AuroraBugTracking #174)
 l_tp12_d9216_l64   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3
-l_tp4_d9216_l64    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=6 VIT_WARMUP=2 VIT_PROFILE=0
+l_tp4_d9216_l64    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=6 VIT_WARMUP=2 VIT_PROFILE=0 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
