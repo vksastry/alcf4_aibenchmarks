@@ -103,7 +103,11 @@ def vit3d(
         loss=MSELoss.Config(),
         optim=Optim.Config(
             optimizer=OptimizersContainer.Config(
-                optimizers=[AdamW.Config(pattern=r".*", lr=lr)]
+                optimizers=[
+                    AdamW.Config(
+                        pattern=r".*", lr=lr, fused=bool(_env_int("VIT_ADAM_FUSED", 1))
+                    )
+                ]
             ),
             lr_scheduler=LRSchedulersContainer.Config(
                 warmup_steps=max(1, steps // 10),
@@ -210,7 +214,8 @@ def vit3d_scaling() -> Trainer.Config:
     allgather_kv), VIT_FSDP_RESHARD (default | always | never: keep each
     layer's gathered weights from forward to backward, saving the second
     all-gather), VIT_REDUCE_DTYPE (float32 | bfloat16: gradient
-    reduce-scatter precision).
+    reduce-scatter precision), VIT_ADAM_FUSED (1 | 0: fused or per-tensor
+    AdamW kernels).
 
     Data: VIT_DATA (hdf5 | synthetic), VIT_DATA_GLOB (required for hdf5),
     VIT_DATA_KEY (volume), VIT_DATA_DTYPE (float32 | bfloat16),

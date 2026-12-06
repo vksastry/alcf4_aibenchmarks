@@ -20,3 +20,6 @@ l_tp12_d9216_l64_hmem_ofi      VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_R
 #   _bf16reduce  reduce gradients in bf16: half the reduce-scatter bytes
 l_tp12_d9216_l64_noreshard     VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_FSDP_RESHARD=never
 l_tp12_d9216_l64_bf16reduce    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_REDUCE_DTYPE=bfloat16
+# _bf16reduce aborts in the fused AdamW kernel after the first backward;
+# the same with the per-tensor AdamW kernels:
+l_tp12_d9216_l64_bf16reduce_unfused  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 VIT_REDUCE_DTYPE=bfloat16 VIT_ADAM_FUSED=0
