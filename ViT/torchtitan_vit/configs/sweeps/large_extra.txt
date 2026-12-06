@@ -4,5 +4,5 @@
 #                          buffers to the network instead of copying through
 #                          host memory; compare memcpy, idle and step time with
 #                          l_tp12_d9216_l64
-l_tp4_d9216_l64_prof   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=6 VIT_WARMUP=2 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
+l_tp4_d9216_l64_prof   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=4 VIT_STEPS=8 VIT_WARMUP=2 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
 l_tp12_d9216_l64_hmem  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3 CCL_ATL_HMEM=1

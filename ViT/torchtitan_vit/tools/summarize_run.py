@@ -158,6 +158,10 @@ def summarize(run_dir, warmup):
     last_step = None
     if env.get("VIT_PROFILE") == "1":
         last_step = int(env.get("VIT_STEPS", 50)) - 4
+        # Too few steps to leave any outside the profiler window: average
+        # those rather than report none.
+        if last_step <= warmup:
+            last_step = None
 
     steps = {key: [] for key in STEP_FIELDS}
     model = {}
