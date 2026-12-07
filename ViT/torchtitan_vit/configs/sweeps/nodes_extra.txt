@@ -1,0 +1,8 @@
+# FSDP over every tile on 8 nodes (96): oneCCL's small-message all-gather
+# kernel refuses ("sycl threads : 3840 > hw threads : 3584 is not allowed in
+# allgatherv small") and repeats the error without stopping. Same case as
+# n_fsdp in nodes.txt, with that kernel avoided:
+#   n_fsdp_nosmall   all-gathers skip the small-message kernel (threshold 0)
+#   n_fsdp_nosycl    oneCCL's GPU collective kernels off altogether (fallback)
+n_fsdp_nosmall  VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4 CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD=0
+n_fsdp_nosycl   VIT_HEAD_DIM=128 VIT_STEPS=12 VIT_WARMUP=4 CCL_ENABLE_SYCL_KERNELS=0
