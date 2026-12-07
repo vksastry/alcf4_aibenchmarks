@@ -122,10 +122,15 @@ node per step with TP 12, three with TP 4.
 |---|---|---|---|---|---|---|---|---|
 | 2 | 24 | TP 12 x FSDP 2 | 41 | 55.77 | 20.76 | 1.12e14 | 46.6 | 2732 |
 | 4 | 48 | TP 12 x FSDP 4 | 20 | 54.75 | 21.11 | 2.19e14 | 26.7 | 3120 |
-| 8 | 96 | TP 12 x FSDP 8 | 10 | | | | | |
+| 8 | 96 | TP 12 x FSDP 8 | 10 | 52.36 | 22.02 | 4.21e14 | 16.0 | 3182 |
+| 4 | 48 | TP 12 x FSDP 4, no reshard ⁶ | 20 | 56.03 | 20.69 | 2.24e14 | 37.7 | 3219 |
+| 8 | 96 | TP 12 x FSDP 8, no reshard ⁶ | 10 | 53.91 | 21.48 | 4.31e14 | 27.0 | 3086 |
 | 2 | 24 | TP 4 x FSDP 6 ¹ | 41 | | | | | |
 | 4 | 48 | TP 4 x FSDP 12 ¹ | 20 | 54.72 | 63.34 | 2.19e14 | 34.7 | |
-| 8 | 96 | TP 4 x FSDP 24 ¹ | 10 | | | | | |
+| 8 | 96 | TP 4 x FSDP 24 ¹ | 10 | 53.58 | 64.67 | 4.30e14 | 24.0 | |
+
+⁶ `VIT_FSDP_RESHARD=never`: weights gathered for the forward are kept for the
+backward, so FSDP gathers them once per step instead of twice.
 
 ## Context length
 
@@ -169,13 +174,17 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 | 1 | 12 | FSDP 12 | 59.19 | 6.14 | 5.98e13 | 21.7 | 143 |
 | 2 | 24 | FSDP 24 | 58.8 | 6.18 | 1.19e14 | 21.2 | |
 | 4 | 48 | FSDP 48 | 56.36 | 6.45 | 2.28e14 | 21.1 | 2268 ⁵ |
-| 8 | 96 | FSDP 96 | | | | | |
+| 8 | 96 | FSDP 96 ⁷ | | | | | |
 | 2 | 24 | HSDP 2 x 12 | | | | | |
 | 4 | 48 | HSDP 4 x 12 | 55.44 | 6.56 | 2.24e14 | 21.7 | 284 |
-| 8 | 96 | HSDP 8 x 12 | | | | | |
+| 8 | 96 | HSDP 8 x 12 | 54.41 | 6.68 | 4.40e14 | 21.7 | 269 |
 
 ⁵ The profiled step took 8.2 s against 6.45 s on average, so this overstates
 the typical step.
+
+⁷ oneCCL refuses the all-gather over 96 tiles ("sycl threads : 3840 > hw
+threads : 3584 is not allowed in allgatherv small") and repeats the error
+without stopping.
 
 ## Profiler analysis
 
