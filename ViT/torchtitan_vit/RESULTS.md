@@ -174,17 +174,18 @@ d = 1536, L = 24, head_dim 128, 24,576 tokens; same work per tile (weak scaling)
 | 1 | 12 | FSDP 12 | 59.19 | 6.14 | 5.98e13 | 21.7 | 143 |
 | 2 | 24 | FSDP 24 | 58.8 | 6.18 | 1.19e14 | 21.2 | |
 | 4 | 48 | FSDP 48 | 56.36 | 6.45 | 2.28e14 | 21.1 | 2268 ⁵ |
-| 8 | 96 | FSDP 96 ⁷ | | | | | |
+| 8 | 96 | FSDP 96 ⁷ | 57.03 | 6.37 | 4.61e14 | 21.0 | 2365 ⁵ |
 | 2 | 24 | HSDP 2 x 12 | | | | | |
 | 4 | 48 | HSDP 4 x 12 | 55.44 | 6.56 | 2.24e14 | 21.7 | 284 |
 | 8 | 96 | HSDP 8 x 12 | 54.41 | 6.68 | 4.40e14 | 21.7 | 269 |
 
-⁵ The profiled step took 8.2 s against 6.45 s on average, so this overstates
-the typical step.
+⁵ The profiled step took 8.2 s (4 nodes) and 8.6 s (8 nodes) against 6.45
+and 6.37 s on average, so this overstates the typical step.
 
-⁷ oneCCL refuses the all-gather over 96 tiles ("sycl threads : 3840 > hw
-threads : 3584 is not allowed in allgatherv small") and repeats the error
-without stopping.
+⁷ With `CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD=0`. By default oneCCL refuses the
+all-gather over 96 tiles ("sycl threads : 3840 > hw threads : 3584 is not
+allowed in allgatherv small") and repeats the error without stopping.
+`CCL_ENABLE_SYCL_KERNELS=0` also works: 56.61 TFLOPS, 6.42 s.
 
 ## Profiler analysis
 

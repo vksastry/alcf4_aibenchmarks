@@ -190,7 +190,10 @@ Base model (651M), profiled step:
 - Only 0.7 GB per step goes through host memory (21 ms of copies): HSDP's
   traffic between nodes is small, but its last all-reduce has no compute left
   to hide behind.
-- FSDP 96 does not run (oneCCL all-gather kernel limit, RESULTS.md ⁷).
+- FSDP 96 runs with `CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD=0` (RESULTS.md ⁷)
+  and beats HSDP 8 x 12: 57.03 against 54.41 TFLOPS. FSDP's gradient
+  reduce-scatter runs layer by layer during backward, while HSDP's
+  all-reduce between nodes is left waiting at the end.
 
 ## What each parallelism communicates
 
