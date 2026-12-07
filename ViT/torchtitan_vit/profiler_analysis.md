@@ -161,6 +161,37 @@ reduce-scattered in fp32 (~22 GB).
 - bf16 gradient reduction would halve that transfer but aborts (no GPU page
   fault, so not memory); a PyTorch/XPU bug.
 
+## 8 nodes: where the extra time goes
+
+65B, TP 12 x FSDP, rank 0, profiled step:
+
+| Nodes | Step | Through host memory | Exposed comm | GPU idle | Idle waiting on backward re-gather |
+|---|---|---|---|---|---|
+| 4 | 21.5 s | 42.3 GB, 1350 ms | 3120 ms | 2037 ms | |
+| 8 | 22.4 s | 43.4 GB, 1249 ms | 3182 ms | 3303 ms | 1032 ms |
+
+- Per tile, the bytes through host memory and the copy time do not grow with
+  nodes; the GPU waits longer for them instead (+1.3 s idle).
+- 1.03 s of the 2.6 s of idle gaps sit in the all-gathers of the recompute in
+  backward (`_TriggerCheckpointRecomputeBackward > xccl:all_gather*`), the
+  gather that `VIT_FSDP_RESHARD=never` removes; it gains 3% on 8 nodes
+  against 2% on 4.
+
+Base model (651M), profiled step:
+
+| Layout | Step | Exposed comm | Barrier kernels | GPU idle | Idle in `FSDP::root_post_backward_callback` |
+|---|---|---|---|---|---|
+| FSDP 12, 1 node | 6.13 s | 143 ms | 103 ms | 38 ms | |
+| HSDP 8 x 12 | 6.77 s | 269 ms | 228 ms | 687 ms | 531 ms |
+
+- The 0.64 s HSDP loses on 8 nodes is mostly idle at the end of backward
+  (531 ms), where FSDP waits for the last gradients to be all-reduced between
+  nodes before the optimizer step; the rest is exposed comm and barriers.
+- Only 0.7 GB per step goes through host memory (21 ms of copies): HSDP's
+  traffic between nodes is small, but its last all-reduce has no compute left
+  to hide behind.
+- FSDP 96 does not run (oneCCL all-gather kernel limit, RESULTS.md ⁷).
+
 ## What each parallelism communicates
 
 What is split, which collective oneCCL runs, and how much of the step it
