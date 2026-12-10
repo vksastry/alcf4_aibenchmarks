@@ -1,0 +1,5 @@
+# Root-causing (1 node). bf16 gradient reduction aborts the 65B runs after the
+# first backward (large_extra.txt); does the base model on one node do the
+# same? C++ stack traces on for the error message.
+d_bf16reduce          VIT_HEAD_DIM=128 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0 VIT_REDUCE_DTYPE=bfloat16 TORCH_SHOW_CPP_STACKTRACES=1
+d_bf16reduce_unfused  VIT_HEAD_DIM=128 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0 VIT_REDUCE_DTYPE=bfloat16 VIT_ADAM_FUSED=0 TORCH_SHOW_CPP_STACKTRACES=1

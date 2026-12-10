@@ -20,6 +20,9 @@
 #     qsub -l select=2 -q debug-scaling \
 #       -v VIT_VENV=/path/venv,VIT_DATA=synthetic,VIT_CP=24 scripts/aurora_run.sh
 #
+# VIT_CMD runs another Python script on every rank instead of training, with
+# the same environment, e.g. VIT_CMD="tools/repro_allgather.py" (repro_*.py).
+#
 # Defaults: 12 tiles per node, config vit3d_scaling. Configs are the functions
 # in vit3d/recipes.py; VIT_* variables (problem size, parallelism, data) reach
 # every rank, see vit3d_scaling. VIT_VENV must hold a PyTorch XPU nightly and
@@ -126,12 +129,13 @@ status=0
              env | grep -E "^(PALS|PMIX|PMI|MPI_LOCAL)" | sort >&2
              exit 1
            fi
+           if [[ -n ${VIT_CMD:-} ]]; then exec python ${VIT_CMD}; fi
            exec python -m torchtitan.train --module vit3d.recipes \
              --config "${VIT_CONFIG}" --output-dir "${VIT_OUT_DIR}"' \
   2>&1 | tee "${OUT}/train.log" || status=$?
 
 # Average the step metrics after VIT_WARMUP steps into OUT/summary.json, and
 # append a row to VIT_RESULTS_CSV if set (scripts/aurora_sweep.sh sets it).
-python "${HERE}/tools/summarize_run.py" "${OUT}" --warmup "${VIT_WARMUP:-5}" \
+[[ -n ${VIT_CMD:-} ]] || python "${HERE}/tools/summarize_run.py" "${OUT}" --warmup "${VIT_WARMUP:-5}" \
   ${VIT_RESULTS_CSV:+--csv "${VIT_RESULTS_CSV}"} || true
 exit ${status}
