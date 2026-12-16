@@ -14,6 +14,10 @@ checks the result. One node is enough:
 Prints one line per (mode, dtype, bytes per rank): ok, WRONG (no error but
 wrong data) or the exception. SIZES (bytes per rank, comma-separated) and
 DTYPES override the lists below.
+
+Result (1 node, 12 tiles, 2026-12-15): uint8 at 57,360-65,536 B per rank
+gives wrong data and no error, plainly on all 12 ranks and coalesced on one;
+57,344 and 65,552 B are fine; bfloat16 and float32 are fine at every size.
 """
 
 import os

@@ -184,7 +184,10 @@ and 6.37 s on average, so this overstates the typical step.
 
 ⁷ With `CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD=0`. By default oneCCL refuses the
 all-gather over 96 tiles ("sycl threads : 3840 > hw threads : 3584 is not
-allowed in allgatherv small") and repeats the error without stopping.
+allowed in allgatherv small") and repeats the error without stopping. The
+cause is a oneCCL bug: 1-byte all-gathers of 57,345-65,536 bytes per tile
+need more GPU threads than a tile has, and PyTorch ignores the error, so the
+result is wrong data, not a failure (`tools/repro_allgather.py`, one node).
 `CCL_ENABLE_SYCL_KERNELS=0` also works: 56.61 TFLOPS, 6.42 s.
 
 ## Profiler analysis

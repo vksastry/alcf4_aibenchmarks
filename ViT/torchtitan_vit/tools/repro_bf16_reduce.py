@@ -10,6 +10,10 @@ REDUCE) and prints after each stage, so the last line shows where it died:
 Environment: REDUCE (bfloat16; float32 is the working reference), FUSED (1),
 FOREACH (0; used when FUSED=0), CLIP (1: clip the gradient norm, as
 TorchTitan does), DIM (4096), LAYERS (4), STEPS (3).
+
+Result (1 node, 2026-12-15): runs with bf16 and fp32 reduction, fused AdamW;
+FSDP2 hands the optimizer fp32 gradients either way. TorchTitan's base model
+on one node (FSDP 12, configs/sweeps/debug.txt) also runs with bf16.
 """
 
 import os
