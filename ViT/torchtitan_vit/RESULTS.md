@@ -262,9 +262,9 @@ Everything is dense (no mixture of experts, no attention masks or windows).
 - Reduce-scatter batched with `_coalescing_manager` (one oneCCL reduce-scatter
   inside a group start/end), 2 nodes, bf16 and fp32: wrong data and no error
   from 1.5 MiB per rank up (1 MiB is fine); hangs at 64 MiB. The sum comes
-  out as 13 or 2 instead of 24. `CCL_OP_SYNC=1` does not help. Plain
-  reduce-scatter is fine up to 128 MiB (`tools/repro_allgather.py
-  OP=reduce_scatter`).
+  out as 13 or 2 instead of 24. `CCL_OP_SYNC=1` and
+  `CCL_OP_SYCL_SERIALIZE=1` do not fix it. Plain reduce-scatter, which FSDP
+  uses, is fine up to 128 MiB (`tools/repro_allgather.py OP=reduce_scatter`).
 - bf16 gradient reduce (`VIT_REDUCE_DTYPE=bfloat16`) aborts in the first
   optimizer step for the 65B model on 2 nodes; it works for the 651M model on
   1-2 nodes, including TP 12 x FSDP 2.

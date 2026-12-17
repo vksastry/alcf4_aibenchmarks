@@ -37,7 +37,11 @@ at 4 MiB half the elements are 13 on 15 of 24 ranks. So it is size, not dtype.
 Threshold (2 nodes, both dtypes): 1 MiB per rank (24 MiB input) is fine,
 1.5 MiB is wrong. At 1.5-2 MiB the result is 13 (one node's sum + one raw
 value); at 3-4 MiB it is 2 (one raw value from each node). CCL_OP_SYNC=1
-does not help (13 at 4 and 16 MiB, no hang at 16 MiB).
+does not help (13 at 4 and 16 MiB, no hang at 16 MiB). CCL_OP_SYNC=0
+CCL_OP_SYCL_SERIALIZE=1 moves the bf16 threshold up (4 MiB ok, 16 MiB gives
+2) but fp32 is still wrong at 4 MiB. FSDP2 training is not affected: it calls
+dist.reduce_scatter_single, which XCCL issues without a oneCCL group (the
+plain path, fine at every size).
 
 Result (1 node, 12 tiles, 2026-12-15): uint8 at 57,360-65,536 B per rank
 gives wrong data and no error, plainly on all 12 ranks and coalesced on one;
