@@ -39,11 +39,12 @@ fi
 if [[ -z ${VIT_VENV} ]]; then
   echo "set VIT_VENV to the venv with the PyTorch XPU nightly and TorchTitan" >&2; exit 1
 fi
-# PBS runs a copy of this script, so locate the code from the submit directory.
-if [[ ${PBS_ENVIRONMENT:-} == PBS_BATCH ]]; then
+# Submitted directly, PBS runs a spooled copy of this script, so locate the
+# code from the submit directory; run by path (also inside a batch job, e.g.
+# from scripts/pbs_sweep.sh), use the script's own directory.
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ ! -f ${HERE}/vit3d/recipes.py && ${PBS_ENVIRONMENT:-} == PBS_BATCH ]]; then
   HERE=${PBS_O_WORKDIR}
-else
-  HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fi
 if [[ ! -f ${HERE}/vit3d/recipes.py ]]; then
   echo "cannot find vit3d/ in ${HERE}; run or submit from the torchtitan_vit directory" >&2; exit 1
