@@ -89,7 +89,8 @@ run_case() {  # run_case <name> [VIT_X=value ...]
   mkdir -p "${dir}"
   # Rows for this case before it runs (a FAILED row when retrying).
   local rows_before
-  rows_before=$(grep -c "^${name}," "${CSV}" 2>/dev/null)
+  # grep -c prints nothing when results.csv does not exist yet.
+  rows_before=$(grep -c "^${name}," "${CSV}" 2>/dev/null); rows_before=${rows_before:-0}
   echo "=== ${name}: $*"
   # timeout puts the case in its own process group, out of reach of Ctrl-C;
   # run it in the background so the trap can stop it. stdin is /dev/null so
@@ -138,7 +139,9 @@ run_case() {  # run_case <name> [VIT_X=value ...]
   # aurora_run.sh writes the CSV row itself; record cases that never got that
   # far (the summary then takes the error from console.log), including a
   # retried case whose earlier FAILED row is still there.
-  if (( $(grep -c "^${name}," "${CSV}" 2>/dev/null) <= ${rows_before:-0} )); then
+  local rows_after
+  rows_after=$(grep -c "^${name}," "${CSV}" 2>/dev/null)
+  if (( ${rows_after:-0} <= rows_before )); then
     "${PYTHON:-python3}" "${HERE}/tools/summarize_run.py" "${dir}" --csv "${CSV}" \
       >> "${dir}/console.log" 2>&1
     echo "exit ${status}, no summary from the run; see ${dir}/console.log" >&2
