@@ -32,7 +32,8 @@ element on all 24 ranks is 13 instead of 24, at 16 MiB 7.3 of 8.4 M elements,
 still wrong 5 s later, no error. 13 = 12 + 1: this node's 12 contributions
 plus one un-reduced value from the other node. At 64 MiB oneCCL prints
 "atl_mpi.cpp:565 check: condition !req.is_completed failed / request is
-already completed" and hangs.
+already completed" and hangs. Coalesced float32 is wrong too: fine at 1 MiB,
+at 4 MiB half the elements are 13 on 15 of 24 ranks. So it is size, not dtype.
 
 Result (1 node, 12 tiles, 2026-12-15): uint8 at 57,360-65,536 B per rank
 gives wrong data and no error, plainly on all 12 ranks and coalesced on one;

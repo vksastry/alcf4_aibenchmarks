@@ -1,0 +1,13 @@
+# Coalesced reduce-scatter across 2 nodes (tools/repro_allgather.py): wrong
+# data from 2-4 MiB per rank, hang at 64 MiB. Batch run, 2 nodes:
+#   qsub -A <project> -q debug -l select=2 -l walltime=00:30:00 \
+#     -v CASES=configs/sweeps/repro_rs.txt,SWEEP_OUT=outputs/repro_rs_2n,CASE_TIMEOUT=240,STALL_TIMEOUT=200 \
+#     scripts/pbs_sweep.sh
+#   grep -H "B/rank" outputs/repro_rs_2n/*/console.log
+# Every case "fails" in results.csv (no training summary); read console.log.
+#   rs_size       where it starts going wrong, bf16 and fp32
+#   rs_serialize  CCL_OP_SYCL_SERIALIZE=1 (fixed PP 4 and TP 4 x FSDP)
+#   rs_opsync     CCL_OP_SYNC=1 (CPU waits for each collective)
+rs_size       VIT_CMD=tools/repro_allgather.py OP=reduce_scatter MODES=coalesced DTYPES=bfloat16,float32 SIZES=1048576,1572864,2097152,3145728,4194304
+rs_serialize  VIT_CMD=tools/repro_allgather.py OP=reduce_scatter MODES=coalesced DTYPES=bfloat16,float32 SIZES=1048576,4194304,16777216 CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1
+rs_opsync     VIT_CMD=tools/repro_allgather.py OP=reduce_scatter MODES=coalesced DTYPES=bfloat16,float32 SIZES=1048576,4194304,16777216 CCL_OP_SYNC=1
