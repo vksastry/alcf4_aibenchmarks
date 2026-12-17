@@ -190,6 +190,86 @@ need more GPU threads than a tile has, and PyTorch ignores the error, so the
 result is wrong data, not a failure (`tools/repro_allgather.py`, one node).
 `CCL_ENABLE_SYCL_KERNELS=0` also works: 56.61 TFLOPS, 6.42 s.
 
+## Scaling the flagship model
+
+65B (d = 9216, L = 64, head_dim 128), full remat. One copy of the model per
+4 nodes: TP 12 inside a node x CP 4 across the nodes (all-gather K/V), FSDP
+over the CP ranks; further copies are data-parallel replicas (HSDP).
+Cases: `configs/sweeps/flagship.txt`, `context_65b.txt`, `model_nodes.txt`;
+jobs: `scripts/submit_scaling.sh`.
+
+Nodes (110,592 tokens, 384³ / 8):
+
+| Nodes | Tiles | Replicas | TFLOPS | Step (s) | FOM | Memory (GiB) | Exposed comm (ms) |
+|---|---|---|---|---|---|---|---|
+| 4 | 48 | 1 | | | | | |
+| 64 | 768 | 16 | | | | | |
+| 128 | 1536 | 32 | | | | | |
+| 256 | 3072 | 64 | | | | | |
+| 512 | 6144 | 128 | | | | | |
+| 1024 | 12288 | 256 | | | | | |
+| 2048 | 24576 | 512 | | | | | |
+
+Context length (CP = nodes per copy):
+
+| Tokens | Volume / patch | Nodes (CP) | TFLOPS | Step (s) | FOM | Memory (GiB) | Attention bwd (ms) |
+|---|---|---|---|---|---|---|---|
+| 9,216 | 128x192x192 / 8 | 4 | | | | | |
+| 64,512 | 256x336x384 / 8 | 4 | | | | | |
+| 110,592 | 384³ / 8 | 4 | | | | | |
+| 248,832 | 384x576x576 / 8 | 8 | | | | | |
+| 497,664 | 768x576x576 / 8 | 16 | | | | | |
+| 1,032,192 | 896x768x768 / 8 | 32 | | | | | |
+
+Model size with nodes (~20B parameters a node, 24,576 tokens, TP 12 x FSDP
+over the nodes):
+
+| d / L | Params | Nodes | TFLOPS | Step (s) | FOM | Memory (GiB) | Exposed comm (ms) |
+|---|---|---|---|---|---|---|---|
+| 6144 / 48 | 21.5B | 1 | | | | | |
+| 7680 / 64 | 45.7B | 2 | | | | | |
+| 9216 / 64 | 65.2B | 4 | 54.75 | 21.11 | 2.19e14 | 26.7 | 3120 |
+| 12288 / 80 | 145.7B | 8 | | | | | |
+| 15360 / 96 | 270.7B | 16 | | | | | |
+
+## Is attention the bottleneck?
+
+Share of the profiled step (rank 0, 24,576 tokens, head_dim 128). Attention
+is the flash-attention kernels only; the Q/K/V and output projections and the
+MLP count as GEMM. Waiting is exposed communication plus idle GPU time.
+
+| Model | Layout | Nodes | Step (s) | Attention | GEMM | Waiting | Other |
+|---|---|---|---|---|---|---|---|
+| 651M | FSDP 12 | 1 | 6.16 | 82% | 9% | 3% | 6% |
+| 651M | HSDP 8 x 12 | 8 | 6.77 | 73% | 7% | 14% | 5% |
+| 65.2B | TP 12 x FSDP 2 | 2 | 20.96 | 38% | 33% | 21% | 8% |
+| 65.2B | TP 12 x FSDP 4 | 4 | 21.49 | 37% | 31% | 24% | 8% |
+| 65.2B | TP 12 x FSDP 8 | 8 | 22.43 | 35% | 28% | 29% | 9% |
+
+Per token and layer (training), GEMM costs ~72 d² and attention 12 N d, so
+attention's share of the arithmetic is N / 6d over 1 + N / 6d: 73% for the
+651M model at 24,576 tokens, 31% for the 65B model. Attention's time share
+is higher than its FLOP share because its backward kernel runs at about half
+the speed of the forward (see below). Attention grows with N, the rest does
+not: at 110,592 tokens and more it is 74-80% of the step on one node.
+Everything is dense (no mixture of experts, no attention masks or windows).
+
+## Known issues
+
+- oneCCL all-gather of 1-byte data, 57,345-65,536 bytes per tile: wrong
+  data and no error (footnote ⁷; worked around by default in
+  `scripts/aurora_run.sh`).
+- Reduce-scatter batched with `_coalescing_manager`, bf16, 2 nodes: wrong
+  data on all 24 ranks at 16 MiB per rank, no error; 1 MiB is fine, plain
+  (not batched) bf16 and fp32 are fine up to 128 MiB
+  (`tools/repro_allgather.py OP=reduce_scatter`, under investigation).
+- bf16 gradient reduce (`VIT_REDUCE_DTYPE=bfloat16`) aborts in the first
+  optimizer step for the 65B model on 2 nodes; it works for the 651M model on
+  1-2 nodes, including TP 12 x FSDP 2.
+- TP smaller than a node with FSDP across nodes needs
+  `CCL_OP_SYNC=0 CCL_OP_SYCL_SERIALIZE=1` (footnote ¹).
+- Out of memory shows as a GPU page fault or a hang, not an error (³).
+
 ## Profiler analysis
 
 Full analysis (collectives per parallelism, host copies, finding stalls): [profiler_analysis.md](profiler_analysis.md).

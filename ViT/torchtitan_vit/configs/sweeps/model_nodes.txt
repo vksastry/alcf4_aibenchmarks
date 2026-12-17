@@ -1,0 +1,14 @@
+# Model size with nodes: ~20B parameters a node (16 bytes a parameter, ~23-27
+# GiB model state a tile), 24,576 tokens, head_dim 128, full remat, TP 12
+# inside a node x FSDP over the nodes, one sample a node. Run each case on
+# its own node count (ONLY=...); the 65B / 4-node point is l_tp12_d9216_l64
+# (large.txt), already measured.
+#   case        d / L        params  nodes
+#   m22b_1n     6144 / 48    21.5B    1
+#   m46b_2n     7680 / 64    45.7B    2
+#   m146b_8n   12288 / 80   145.7B    8
+#   m271b_16n  15360 / 96   270.7B   16
+m22b_1n     VIT_DIM=6144 VIT_LAYERS=48 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3
+m46b_2n     VIT_DIM=7680 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3
+m146b_8n    VIT_DIM=12288 VIT_LAYERS=80 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3
+m271b_16n   VIT_DIM=15360 VIT_LAYERS=96 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_STEPS=10 VIT_WARMUP=3

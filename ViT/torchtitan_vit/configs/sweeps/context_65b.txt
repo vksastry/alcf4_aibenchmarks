@@ -1,0 +1,20 @@
+# Context length for the flagship model (flagship.txt): 65B, TP 12 x CP, CP
+# across nodes (all-gather K/V), one copy per CP nodes, replicas over the
+# rest. CP grows with the tokens, so each node holds 2,300-32,000 tokens.
+# Every token count divides by 24 x CP. Run each case on a multiple of its
+# nodes (ONLY=...). Estimated step at ~50 TFLOPS a tile:
+#   case      tokens     volume / 8      CP = nodes   step
+#   c9k        9,216     128x192x192      4             2 s
+#   c64k      64,512     256x336x384      4            23 s
+#   c110k    110,592     384^3            4            55 s   (= f65_tp12_cp4)
+#   c249k    248,832     384x576x576      8           110 s
+#   c498k    497,664     768x576x576     16           200 s
+#   c1m    1,032,192     896x768x768     32           410 s   (prod queue)
+# c1m: a 2.1 GB volume a sample, so one loader buffer; one profiled step costs
+# too much, so none. Give its job CASE_TIMEOUT=5400 STALL_TIMEOUT=1800.
+c9k_cp4     VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=4  VIT_VOLUME=128x192x192 VIT_STEPS=12 VIT_WARMUP=4
+c64k_cp4    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=4  VIT_VOLUME=256x336x384 VIT_STEPS=8 VIT_WARMUP=3
+c110k_cp4   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=4  VIT_VOLUME=384 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
+c249k_cp8   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=8  VIT_VOLUME=384x576x576 VIT_NUM_WORKERS=1 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=1 VIT_STEPS=6 VIT_WARMUP=2
+c498k_cp16  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=16 VIT_VOLUME=768x576x576 VIT_NUM_WORKERS=1 VIT_PREFETCH=1 VIT_SYNTHETIC_POOL=1 VIT_STEPS=6 VIT_WARMUP=2
+c1m_cp32    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_PATCH=8 VIT_TP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_CP=32 VIT_VOLUME=896x768x768 VIT_NUM_WORKERS=1 VIT_PREFETCH=1 VIT_SYNTHETIC_POOL=1 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0

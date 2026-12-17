@@ -1,0 +1,15 @@
+# Flagship: the 65B model (dim 9216, 64 layers, head_dim 128, 72 heads, FFN
+# 24576) at 110,592 tokens (384^3 / 8), full remat. One copy of the model
+# spans 4 nodes: TP 12 inside each node, CP 4 across the 4 nodes, FSDP over
+# the CP ranks (48-way, 20 GiB model state a tile). VIT_DP_REPLICATE=-1 makes
+# every further 4 nodes a data-parallel replica, so the same line runs on
+# 4, 8, ..., 2048 nodes (scaling: scripts/submit_scaling.sh).
+# Ulysses CP needs heads / TP (6) to divide by CP, so CP 4 uses the
+# all-gather K/V backend. Estimated ~55 s a step.
+f65_tp12_cp4        VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_CP=4 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
+# Alternatives for the 4-node copy (run on 4 nodes, compare with the above):
+#   _cp2_fsdp2   Ulysses CP 2 (3 heads a rank) x FSDP 2: 2 samples per copy
+#   _fsdp4       no CP: each node trains its own 110K-token sample, FSDP over
+#                the 4 nodes (more activation memory per tile)
+f65_tp12_cp2_fsdp2  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_CP=2 VIT_DP_SHARD=2 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
+f65_tp12_fsdp4      VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
