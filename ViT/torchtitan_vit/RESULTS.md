@@ -259,10 +259,12 @@ Everything is dense (no mixture of experts, no attention masks or windows).
 - oneCCL all-gather of 1-byte data, 57,345-65,536 bytes per tile: wrong
   data and no error (footnote ⁷; worked around by default in
   `scripts/aurora_run.sh`).
-- Reduce-scatter batched with `_coalescing_manager`, bf16, 2 nodes: wrong
-  data on all 24 ranks at 16 MiB per rank, no error; 1 MiB is fine, plain
-  (not batched) bf16 and fp32 are fine up to 128 MiB
-  (`tools/repro_allgather.py OP=reduce_scatter`, under investigation).
+- Reduce-scatter batched with `_coalescing_manager` (one oneCCL reduce-scatter
+  inside a group start/end), 2 nodes, bf16 and fp32: wrong data and no error
+  from 1.5 MiB per rank up (1 MiB is fine); hangs at 64 MiB. The sum comes
+  out as 13 or 2 instead of 24. `CCL_OP_SYNC=1` does not help. Plain
+  reduce-scatter is fine up to 128 MiB (`tools/repro_allgather.py
+  OP=reduce_scatter`).
 - bf16 gradient reduce (`VIT_REDUCE_DTYPE=bfloat16`) aborts in the first
   optimizer step for the 65B model on 2 nodes; it works for the 651M model on
   1-2 nodes, including TP 12 x FSDP 2.
