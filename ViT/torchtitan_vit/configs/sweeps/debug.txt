@@ -7,4 +7,8 @@ d_bf16reduce_unfused  VIT_HEAD_DIM=128 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0 VI
 # nodes; add TP: TP 4 x FSDP 3 on one node, and on 2 nodes TP 12 x FSDP 2
 # (the 65B layout) with the base model.
 d_bf16reduce_tp4      VIT_HEAD_DIM=128 VIT_TP=4 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0 VIT_REDUCE_DTYPE=bfloat16 TORCH_SHOW_CPP_STACKTRACES=1
+# All run: 1 node (TP 4 x FSDP 3: 42.85, TP 12: 33.09 TFLOPS) and 2 nodes
+# (TP 12 x FSDP 2: 31.74). So the 65B failure depends on model size; next:
+# tools/repro_allgather.py OP=reduce_scatter at the 65B message sizes, and
+# l_tp12_d9216_l64_bf16reduce (large_extra.txt) on 2 nodes.
 d_bf16reduce_tp12     VIT_HEAD_DIM=128 VIT_TP=12 VIT_STEPS=4 VIT_WARMUP=1 VIT_PROFILE=0 VIT_REDUCE_DTYPE=bfloat16 TORCH_SHOW_CPP_STACKTRACES=1
