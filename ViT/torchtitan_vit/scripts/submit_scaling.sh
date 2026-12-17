@@ -5,6 +5,7 @@
 #   PROJECT=<project> scripts/submit_scaling.sh <stage>... [--dry]
 #
 # Stages (queue, nodes, cases; est. time):
+#   p0      debug-scaling  4  check_multinode.txt (5 checks, in order)  ~35 min
 #   p1      debug-scaling  4  flagship.txt (3 layouts) + c9k, c64k      ~50 min
 #   p2_8    debug-scaling  8  c249k_cp8 + m146b_8n                      ~35 min
 #   p2_16   debug-scaling 16  c498k_cp16 + m271b_16n                    ~45 min
@@ -28,7 +29,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${PROJECT:?set PROJECT=<allocation>}"
 DRY=0; STAGES=()
 for a in "$@"; do [[ $a == --dry ]] && DRY=1 || STAGES+=("$a"); done
-(( ${#STAGES[@]} )) || { sed -n '2,24p' "$0"; exit 1; }
+(( ${#STAGES[@]} )) || { sed -n '2,25p' "$0"; exit 1; }
 S=configs/sweeps
 prev=
 
@@ -51,6 +52,7 @@ submit() {  # submit <stage> <queue> <nodes> <walltime> <cases> <only> [extra -v
 
 for stage in "${STAGES[@]}"; do
   case ${stage} in
+    p0)    submit p0 debug-scaling 4 01:00:00 "${S}/check_multinode.txt" 'x.*' 'PROFILE=0,STALL_TIMEOUT=420' ;;
     p1)    submit p1 debug-scaling 4 01:00:00 "${S}/flagship.txt:${S}/context_65b.txt" 'f65_.*|c9k_cp4|c64k_cp4' ;;
     p2_8)  submit p2 debug-scaling 8 01:00:00 "${S}/context_65b.txt:${S}/model_nodes.txt" 'c249k_cp8|m146b_8n' ;;
     p2_16) submit p2 debug-scaling 16 01:00:00 "${S}/context_65b.txt:${S}/model_nodes.txt" 'c498k_cp16|m271b_16n' ;;

@@ -1,0 +1,16 @@
+# Multi-node checks before the scaling runs (scripts/submit_scaling.sh p0, 4
+# nodes). In p1, every case with CP across nodes hung inside step 1, and the
+# 65B TP 12 x FSDP 4 case at 110,592 tokens ran step 1 (36 GiB, 45 TFLOPS)
+# then died in step 2 with "ur_die: urEventWait must not be called for an
+# internal event". Cases run in this order; the first that hangs shows which
+# piece breaks. 651M (w1536: 24 heads, FFN 3840) at 24,576 tokens unless set.
+# 1. Control: FSDP over 48 tiles, no CP (worked before on 1-8 nodes).
+x651_fsdp48        VIT_STEPS=6 VIT_WARMUP=2
+# 2. CP alone across 4 nodes (all-gather K/V); CP 12 in one node worked.
+x651_cp48_agkv     VIT_CP=48 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+# 3. TP 12 in a node x CP 4 across nodes, all-gather K/V (layout of f65_tp12_cp4).
+x651_tp12_cp4_agkv VIT_TP=12 VIT_CP=4 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_STEPS=6 VIT_WARMUP=2
+# 4. TP 12 x Ulysses CP 2 x FSDP 2 (layout of f65_tp12_cp2_fsdp2).
+x651_tp12_cp2_uly  VIT_TP=12 VIT_CP=2 VIT_DP_SHARD=2 VIT_STEPS=6 VIT_WARMUP=2
+# 5. Retry of the 65B TP 12 x FSDP 4 case: does ur_die come back?
+x65_tp12_fsdp4     VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
