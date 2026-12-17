@@ -22,10 +22,17 @@ rank), e.g. FSDP's gradient exchange in bf16 at the 65B sizes, on 2 nodes:
   VIT_CMD=tools/repro_allgather.py OP=reduce_scatter DTYPES=bfloat16,float32 \
     SIZES=2048,1048576,16777216,67108864,134217728 scripts/aurora_run.sh 12
 
+MODES (plain,coalesced) picks which of the two to run.
+
 Result (2 nodes, 24 tiles, 2026-12-17, OP=reduce_scatter): plain is fine for
-bfloat16 and float32 up to 128 MiB per rank; coalesced bfloat16 is fine at
-1 MiB but wrong on all 24 ranks at 16 MiB, with no error; the run printed
-nothing after that line.
+bfloat16 and float32 up to 128 MiB per rank. Coalesced bfloat16 (one
+onecclReduceScatter inside onecclGroupStart/End, as XCCL's
+reduce_scatter_tensor_coalesced does) is fine at 1 MiB; at 4 and 8 MiB every
+element on all 24 ranks is 13 instead of 24, at 16 MiB 7.3 of 8.4 M elements,
+still wrong 5 s later, no error. 13 = 12 + 1: this node's 12 contributions
+plus one un-reduced value from the other node. At 64 MiB oneCCL prints
+"atl_mpi.cpp:565 check: condition !req.is_completed failed / request is
+already completed" and hangs.
 
 Result (1 node, 12 tiles, 2026-12-15): uint8 at 57,360-65,536 B per rank
 gives wrong data and no error, plainly on all 12 ranks and coalesced on one;
@@ -79,8 +86,8 @@ def run(out, x, coalesced):
     cm.wait()
 
 
-for coalesced in (False, True):
-    mode = "coalesced" if coalesced else "plain"
+for mode in os.environ.get("MODES", "plain,coalesced").split(","):
+    coalesced = mode == "coalesced"
     for name in dtypes:
         dt = DTYPES[name]
         for nbytes in sizes:
