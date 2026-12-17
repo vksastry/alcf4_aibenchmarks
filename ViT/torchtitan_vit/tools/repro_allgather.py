@@ -22,12 +22,18 @@ rank), e.g. FSDP's gradient exchange in bf16 at the 65B sizes, on 2 nodes:
   VIT_CMD=tools/repro_allgather.py OP=reduce_scatter DTYPES=bfloat16,float32 \
     SIZES=2048,1048576,16777216,67108864,134217728 scripts/aurora_run.sh 12
 
+Result (2 nodes, 24 tiles, 2026-12-17, OP=reduce_scatter): plain is fine for
+bfloat16 and float32 up to 128 MiB per rank; coalesced bfloat16 is fine at
+1 MiB but wrong on all 24 ranks at 16 MiB, with no error; the run printed
+nothing after that line.
+
 Result (1 node, 12 tiles, 2026-12-15): uint8 at 57,360-65,536 B per rank
 gives wrong data and no error, plainly on all 12 ranks and coalesced on one;
 57,344 and 65,552 B are fine; bfloat16 and float32 are fine at every size.
 """
 
 import os
+import time
 
 import torch
 import torch.distributed as dist
@@ -44,6 +50,17 @@ sizes = [int(s) for s in os.environ.get(
     "SIZES", "2048,32768,57344,57360,61440,65536,65552,131072").split(",")]
 dtypes = os.environ.get("DTYPES", "uint8,bfloat16,float32").split(",")
 op = os.environ.get("OP", "all_gather")
+
+
+LATE_S = float(os.environ.get("LATE_S", "5"))
+
+
+def describe(out, want):
+    """WRONG plus how much and what was found, e.g. zeros = never written."""
+    bad = out != want
+    vals = torch.unique(out[bad].float())[:4].tolist()
+    return (f"WRONG (no error) {bad.sum().item()}/{out.numel()} elements, "
+            f"first at {bad.nonzero()[0].item()}, values {vals} want {want[0].item():g}")
 
 
 def collective(out, x):
@@ -79,7 +96,14 @@ for coalesced in (False, True):
             try:
                 run(out, x, coalesced)
                 torch.xpu.synchronize()
-                result = "ok" if torch.equal(out, want) else "WRONG (no error, wrong data)"
+                result = "ok" if torch.equal(out, want) else describe(out, want)
+                if result != "ok":
+                    # Was the data only late (wait() returned before the
+                    # collective finished) or really wrong? Look again later.
+                    time.sleep(LATE_S)
+                    torch.xpu.synchronize()
+                    result += (f"; correct after {LATE_S:g} s (wait returned early)"
+                               if torch.equal(out, want) else f"; still wrong after {LATE_S:g} s")
             except Exception as e:  # noqa: BLE001 - report whatever the backend raises
                 result = f"exception {type(e).__name__}: {str(e).splitlines()[0][:120]}"
             # Rank 0 reports; a wrong result on any rank counts.
