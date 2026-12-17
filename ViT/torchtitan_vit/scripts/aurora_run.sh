@@ -91,6 +91,12 @@ export TMPDIR=/tmp
 # oneCCL warns on every grouped send/recv ("explicit dependencies are not
 # supported for group calls"); keep errors only. Set CCL_LOG_LEVEL=warn to see them.
 export CCL_LOG_LEVEL=${CCL_LOG_LEVEL:-error}
+# oneCCL's small all-gather kernel returns wrong data, with no error reaching
+# PyTorch, for 1-byte types at 57,345-65,536 bytes per rank (FSDP over 96
+# tiles hit it; tools/repro_allgather.py shows it on one node). Skip that
+# kernel; no measurable cost (1 node 59.26 vs 59.19 TFLOPS, 8 nodes it is what
+# made FSDP 96 run). Set CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD to override.
+export CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD=${CCL_SYCL_ALLGATHERV_SMALL_THRESHOLD:-0}
 
 # Rendezvous for torch.distributed.
 if [[ -n ${PBS_NODEFILE:-} ]]; then
@@ -116,7 +122,7 @@ mkdir -p "${OUT}"
   echo "torch=$(python -c 'import torch; print(torch.__version__)' 2>/dev/null)"
   echo "mpiexec=${MPIEXEC}"
   echo "libfabric=${LIBFABRIC:-venv} FI_PROVIDER=${FI_PROVIDER:-}"
-  env | grep '^VIT_' | sort || true
+  env | grep -E '^(VIT_|CCL_|FI_|I_MPI_)' | sort || true
 } | tee "${OUT}/run_info.txt"
 
 # The launcher gives each rank its global and local rank under PALS, PMIx or
