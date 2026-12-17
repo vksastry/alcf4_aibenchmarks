@@ -14,8 +14,13 @@
 #   p3      prod  64..2048    f65_tp12_cp4, one job per node count
 #           (NODE_COUNTS="64 128 256 512 1024 2048" by default)
 #
-# debug and debug-scaling take one job per user at a time: CHAIN=1 makes each
-# job of a call wait for the previous one (qsub -W depend=afterany). Every job
+# debug and debug-scaling run one job per user at a time. CHAIN=1 submits all
+# jobs of a call at once, each held until the previous one ends (qsub -W
+# depend=afterany); if the queue refuses a second queued job, use WAIT=1
+# instead: submit one, wait (polling qstat) until it ends, submit the next.
+# Run WAIT=1 under nohup on a login node so it survives logout:
+#   WAIT=1 nohup scripts/submit_scaling.sh p1 p2_8 p2_16 > submit.log 2>&1 &
+# Every job
 # writes to outputs/<stage>_<nodes>n; resubmitting a stage resumes it (cases
 # already in its results.csv are skipped). Override QUEUE or WALLTIME per call.
 set -euo pipefail
@@ -35,7 +40,13 @@ submit() {  # submit <stage> <queue> <nodes> <walltime> <cases> <only> [extra -v
   [[ ${CHAIN:-0} == 1 && -n ${prev} ]] && cmd+=(-W "depend=afterany:${prev}")
   cmd+=(scripts/pbs_sweep.sh)
   echo "${cmd[*]}"
-  if (( ! DRY )); then prev=$("${cmd[@]}"); echo "  -> ${prev}"; fi
+  if (( ! DRY )); then
+    prev=$("${cmd[@]}"); echo "  -> ${prev} $(date +%T)"
+    if [[ ${WAIT:-0} == 1 ]]; then
+      while qstat "${prev}" > /dev/null 2>&1; do sleep 60; done
+      echo "  ${prev} ended $(date +%T)"
+    fi
+  fi
 }
 
 for stage in "${STAGES[@]}"; do
