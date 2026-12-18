@@ -13,3 +13,10 @@ f65_tp12_cp4        VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full V
 #                the 4 nodes (more activation memory per tile)
 f65_tp12_cp2_fsdp2  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_CP=2 VIT_DP_SHARD=2 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
 f65_tp12_fsdp4      VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_TP=12 VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
+# Fallback while CP across nodes hangs (p0, 2026-12-17) and 110,592 tokens
+# without CP dies in step 2 (ur_die): the layout that runs on 2-8 nodes,
+# 24,576 tokens. _hsdp: one model copy per 4 nodes (FSDP 4), replicas over
+# the rest (weak scaling); _fsdpall: FSDP over every node (extends the
+# "Large model on several nodes" table).
+f65_tp12_fsdp4_hsdp VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_STEPS=8 VIT_WARMUP=3
+f65_tp12_fsdpall    VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_DP_SHARD=-1 VIT_DP_REPLICATE=1 VIT_STEPS=8 VIT_WARMUP=3
