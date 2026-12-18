@@ -1,0 +1,48 @@
+# Scale-out ladder: each parallelism alone across nodes, then pairs, then the
+# 65B flagship (scripts/submit_scaling.sh l1_1 l1_2 l1_4 l2_2 l2_4 l3_4).
+# Each job runs the cases named for its node count (suffix _1n, _2n, _4n).
+# Built after p0 (2026-12-17): FSDP across 4 nodes runs, but CP across nodes
+# (all-gather K/V and Ulysses, with or without TP) hangs in step 1.
+#
+# Levels 1-2: 651M (dim 1536, 24 layers, FFN 3840) at 24,576 tokens, the
+# sweep defaults. 48-way TP or Ulysses needs 48 heads: VIT_HEAD_DIM=32.
+#
+# Level 1: one parallelism over all tiles. FSDP is the control (runs). TP
+# across nodes also uses functional collectives (DTensor), so if TP 24 runs
+# and CP 24 hangs, the functional collectives across nodes are not the cause.
+l1_fsdp_1n          VIT_STEPS=6 VIT_WARMUP=2
+l1_tp_1n            VIT_TP=12 VIT_STEPS=6 VIT_WARMUP=2
+l1_cpag_1n          VIT_CP=12 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+l1_cpuly_1n         VIT_CP=12 VIT_CP_BACKEND=ulysses VIT_STEPS=6 VIT_WARMUP=2
+l1_fsdp_2n          VIT_STEPS=6 VIT_WARMUP=2
+l1_tp_2n            VIT_TP=24 VIT_STEPS=6 VIT_WARMUP=2
+l1_cpag_2n          VIT_CP=24 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+l1_cpuly_2n         VIT_CP=24 VIT_CP_BACKEND=ulysses VIT_STEPS=6 VIT_WARMUP=2
+l1_fsdp_4n          VIT_STEPS=6 VIT_WARMUP=2
+l1_tp_4n            VIT_TP=48 VIT_HEAD_DIM=32 VIT_STEPS=6 VIT_WARMUP=2
+l1_cpag_4n          VIT_CP=48 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+l1_cpuly_4n         VIT_CP=48 VIT_CP_BACKEND=ulysses VIT_HEAD_DIM=32 VIT_STEPS=6 VIT_WARMUP=2
+#
+# Level 2: two at a time. Mesh order is (replicate, shard, cp, tp), so the
+# innermost degree stays inside a node. CP 12 x FSDP keeps CP inside the node
+# (works there) and puts only FSDP across nodes (works there): if it runs, it
+# is the way to long context without CP across nodes. TP 12 x CP N puts CP
+# across nodes (hung in p0); last so a hang costs nothing else.
+l2_tp12_fsdp_2n     VIT_TP=12 VIT_STEPS=6 VIT_WARMUP=2
+l2_cp12ag_fsdp_2n   VIT_CP=12 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+l2_cp12uly_fsdp_2n  VIT_CP=12 VIT_CP_BACKEND=ulysses VIT_STEPS=6 VIT_WARMUP=2
+l2_tp12_cp2ag_2n    VIT_TP=12 VIT_CP=2 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_STEPS=6 VIT_WARMUP=2
+l2_tp12_fsdp_4n     VIT_TP=12 VIT_STEPS=6 VIT_WARMUP=2
+l2_cp12ag_fsdp_4n   VIT_CP=12 VIT_CP_BACKEND=allgather_kv VIT_STEPS=6 VIT_WARMUP=2
+l2_cp12uly_fsdp_4n  VIT_CP=12 VIT_CP_BACKEND=ulysses VIT_STEPS=6 VIT_WARMUP=2
+l2_tp12_cp4ag_4n    VIT_TP=12 VIT_CP=4 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=1 VIT_STEPS=6 VIT_WARMUP=2
+#
+# Level 3: 65B (dim 9216, 64 layers, 72 heads, FFN 24576) at 110,592 tokens
+# on 4 nodes, CP 12 inside each node x FSDP 4 across nodes (no TP): 9,216
+# tokens and ~22 GiB model state a tile. VIT_DP_REPLICATE=-1 adds a replica
+# per 4 nodes, so the same line runs on 4..2048 nodes, with CP only inside a
+# node. Ulysses first (less memory than gathering K/V of the whole sequence).
+# The TP 12 x FSDP 4 line at 24,576 tokens is the known-good control.
+l3_65b_tp12_fsdp4_4n   VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_TP=12 VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_STEPS=8 VIT_WARMUP=3
+l3_65b_cp12uly_fsdp4_4n VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_CP=12 VIT_CP_BACKEND=ulysses VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3
+l3_65b_cp12ag_fsdp4_4n  VIT_DIM=9216 VIT_LAYERS=64 VIT_HEAD_DIM=128 VIT_REMAT=full VIT_VOLUME=384 VIT_PATCH=8 VIT_CP=12 VIT_CP_BACKEND=allgather_kv VIT_DP_SHARD=4 VIT_DP_REPLICATE=-1 VIT_NUM_WORKERS=2 VIT_PREFETCH=2 VIT_SYNTHETIC_POOL=2 VIT_STEPS=8 VIT_WARMUP=3

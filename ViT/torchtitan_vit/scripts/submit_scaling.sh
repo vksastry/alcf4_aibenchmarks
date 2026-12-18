@@ -5,6 +5,15 @@
 #   PROJECT=<project> scripts/submit_scaling.sh <stage>... [--dry]
 #
 # Stages (queue, nodes, cases; est. time):
+#   Ladder (configs/sweeps/ladder.txt): each parallelism alone across nodes,
+#   then pairs, then the 65B flagship; run in this order:
+#   l1_1    debug          1  FSDP, TP 12, CP 12 (all-gather K/V, Ulysses)  ~15 min
+#   l1_2    debug          2  same at 24-way                               ~30 min
+#   l1_4    debug-scaling  4  same at 48-way                               ~30 min
+#   l2_2    debug          2  TP 12 x FSDP, CP 12 x FSDP (both), TP 12 x CP 2  ~30 min
+#   l2_4    debug-scaling  4  same on 4 nodes                              ~30 min
+#   l3_4    debug-scaling  4  65B: TP 12 x FSDP 4 (control); CP 12 x FSDP 4
+#                             at 110,592 tokens (Ulysses, all-gather K/V)  ~45 min
 #   p0      debug-scaling  4  check_multinode.txt (5 checks, in order)  ~35 min
 #   pw      debug-scaling 8, 16  65B TP 12 x FSDP at 24,576 tokens (no CP),
 #           HSDP and FSDP-all; NODE_COUNTS="8 16" by default    ~25 min each
@@ -31,7 +40,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${PROJECT:?set PROJECT=<allocation>}"
 DRY=0; STAGES=()
 for a in "$@"; do [[ $a == --dry ]] && DRY=1 || STAGES+=("$a"); done
-(( ${#STAGES[@]} )) || { sed -n '2,27p' "$0"; exit 1; }
+(( ${#STAGES[@]} )) || { sed -n '2,36p' "$0"; exit 1; }
 S=configs/sweeps
 prev=
 
@@ -54,6 +63,12 @@ submit() {  # submit <stage> <queue> <nodes> <walltime> <cases> <only> [extra -v
 
 for stage in "${STAGES[@]}"; do
   case ${stage} in
+    l1_1)  submit l1 debug 1 01:00:00 "${S}/ladder.txt" 'l1_.*_1n' 'PROFILE=0,STALL_TIMEOUT=420' ;;
+    l1_2)  submit l1 debug 2 01:00:00 "${S}/ladder.txt" 'l1_.*_2n' 'PROFILE=0,STALL_TIMEOUT=420' ;;
+    l1_4)  submit l1 debug-scaling 4 01:00:00 "${S}/ladder.txt" 'l1_.*_4n' 'PROFILE=0,STALL_TIMEOUT=420' ;;
+    l2_2)  submit l2 debug 2 01:00:00 "${S}/ladder.txt" 'l2_.*_2n' 'PROFILE=0,STALL_TIMEOUT=420' ;;
+    l2_4)  submit l2 debug-scaling 4 01:00:00 "${S}/ladder.txt" 'l2_.*_4n' 'PROFILE=0,STALL_TIMEOUT=420' ;;
+    l3_4)  submit l3 debug-scaling 4 01:00:00 "${S}/ladder.txt" 'l3_.*_4n' 'STALL_TIMEOUT=600' ;;
     p0)    submit p0 debug-scaling 4 01:00:00 "${S}/check_multinode.txt" 'x.*' 'PROFILE=0,STALL_TIMEOUT=420' ;;
     pw)    for n in ${NODE_COUNTS:-8 16}; do
              submit pw debug-scaling "${n}" 01:00:00 "${S}/flagship.txt" 'f65_tp12_fsdp4_hsdp|f65_tp12_fsdpall' 'PROFILE=0'
